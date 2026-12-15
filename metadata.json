@@ -1,0 +1,6 @@
+{
+  "name": "Vocabeln",
+  "description": "Ruhiger Sprachtrainer für Englisch, Französisch & interaktives Buchlesen (V2.4)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1991 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Vocabeln" />
+    <meta name="theme-color" content="#FAF9F6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)" />
+    <title>Vocabeln — Ruhiger Sprachtrainer</title>
+    <meta name="description" content="Ruhiger Sprachtrainer für Englisch, Französisch &amp; interaktives Buchlesen (V2.4)" />
+    <meta property="og:title" content="Vocabeln" />
+    <meta property="og:description" content="Ruhiger Sprachtrainer für Englisch, Französisch &amp; interaktives Buchlesen (V2.4)" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="./icons/app-icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" />
+    <link rel="stylesheet" href="./design-system.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button type="button" class="brand" id="brand-btn">
+          <span class="brand-logo" aria-hidden="true">
+            <svg class="lg-svg" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+          </span>
+          <span class="brand-text">
+            <strong>Vocabeln</strong>
+          </span>
+        </button>
+
+        <nav class="nav-tabs" aria-label="Hauptnavigation">
+          <button type="button" class="nav-tab active" data-tab="today">
+            <span class="nav-tab-icon" aria-hidden="true">
+              <svg class="lg-svg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </span>
+            <span class="nav-tab-label">Heute</span>
+            <span class="tab-pill hidden" id="loop-pill"></span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="learn">
+            <span class="nav-tab-icon" aria-hidden="true">
+              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22z"/></svg>
+            </span>
+            <span class="nav-tab-label">Lernen</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="reader">
+            <span class="nav-tab-icon" aria-hidden="true">
+              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            </span>
+            <span class="nav-tab-label">Reader</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="podcast">
+            <span class="nav-tab-icon" aria-hidden="true">
+              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+            </span>
+            <span class="nav-tab-label">Podcast</span>
+          </button>
+          <button type="button" class="nav-tab" data-tab="abitur">
+            <span class="nav-tab-icon" aria-hidden="true">
+              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>
+            </span>
+            <span class="nav-tab-label">Abitur</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" class="streak-chip" id="streak-chip" title="Lernserie &amp; Statistik anzeigen">
+            <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M12 2c.5 3.5-2.5 5.5-2.5 9a4.5 4.5 0 0 0 9 0c0-3.2-2-5.5-3.5-7.5-.3 1.8-1.3 2.8-2.5 2.5C13 4.5 12.6 3.1 12 2z"/></svg>
+            <span id="streak-count">0 Tage</span>
+            <span id="streak-status-label" class="streak-status-label"></span>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn"
+            id="ux-ai-chat-btn"
+            aria-label="Kontext-KI-Chat öffnen"
+            title="Schnellhilfe zur aktuellen Seite"
+          >
+            <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn"
+            id="settings-btn"
+            aria-label="Einstellungen &amp; Werkzeuge"
+            title="Einstellungen, Darstellung, Backup &amp; Sprachdienste"
+          >
+            <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="fs-top-bar" id="learning-fs-topbar" aria-label="Vollbild-Steuerung">
+        <div class="fs-grab-handle" id="fs-grab-handle" aria-hidden="true"></div>
+        <div class="fs-title-row">
+          <h2 class="fs-mode-title" id="fs-mode-title">Tagesrunde</h2>
+          <button type="button" class="icon-btn fs-close-btn" id="fs-close-btn" aria-label="Vollbild schließen" title="Vollbild beenden">
+            <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="fs-top-row">
+          <span class="fs-counter mono-metric" id="fs-progress-counter">0 von 0</span>
+          <div class="fs-progress-track">
+            <div class="fs-progress-fill" id="fs-progress-fill" style="width:0%"></div>
+          </div>
+          <span class="fs-pct mono-metric" id="fs-progress-pct">0%</span>
+        </div>
+      </div>
+
+      <!-- ==================== SUB-NAVIGATION FOR MAIN TABS ==================== -->
+      <div class="subnav-shell hidden" id="subnav-today">
+        <div class="subnav-segment" role="tablist" aria-label="Heute Ansicht wählen">
+          <button type="button" class="subnav-btn active" data-subview="loop">Wiederholen (SRS)</button>
+          <button type="button" class="subnav-btn" data-subview="daily-classic">Neue Vokabeln</button>
+          <button type="button" class="subnav-btn" data-subview="triage">Schnell-Sortierung</button>
+        </div>
+      </div>
+
+      <div class="subnav-shell hidden" id="subnav-learn">
+        <div class="subnav-segment" role="tablist" aria-label="Lernen Ansicht wählen">
+          <button type="button" class="subnav-btn" data-subview="triage">Sortieren</button>
+          <button type="button" class="subnav-btn active" data-subview="manager">Wortliste</button>
+          <button type="button" class="subnav-btn" data-subview="folders">Ordner</button>
+        </div>
+      </div>
+
+      <div class="subnav-shell hidden" id="subnav-abitur">
+        <div class="subnav-segment" role="tablist" aria-label="Abitur Ansicht wählen">
+          <button type="button" class="subnav-btn active" data-subview="abitur">Abitur</button>
+          <button type="button" class="subnav-btn" data-subview="daily-ash">Grammatik</button>
+          <button type="button" class="subnav-btn" data-subview="feed">Feed</button>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 1: TÄGLICHES TRAINING ==================== -->
+      <section class="tab-view hidden" id="view-daily">
+        <div class="ash-mode-bar hidden">
+          <div class="segmented" role="tablist" aria-label="Trainings-Engine wählen">
+            <button type="button" class="seg-btn active" id="mode-ash-btn">Grammatik &amp; Übung</button>
+            <button type="button" class="seg-btn" id="mode-classic-btn">Klassisches Deck</button>
+          </div>
+        </div>
+
+        <div id="ash-stage"></div>
+
+        <div id="classic-daily-wrap" class="hidden">
+        <div class="card panel deck-controls">
+          <div class="panel-header">
+            <div>
+              <h1>Tägliches Lern-Deck</h1>
+              <p class="muted" id="deck-subtitle">
+                Zufällige Auswahl ohne Wiederholung
+              </p>
+            </div>
+            <div class="btn-row">
+              <label class="mic-switch-pill" id="global-mic-wrap" title="Hands-Free Mikrofon-Modus: Sprich die Erklärung laut aus">
+                <input type="checkbox" id="global-mic-toggle" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                <span id="global-mic-label">Mikrofon: Aus</span>
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm hidden" id="practice-due-btn" title="Alle heute fälligen Wörter wiederholen">
+                Fällige üben
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hidden" id="practice-active-btn" title="Aktiv-Wortschatz im Einsetz-Modus üben">
+                Aktiv üben
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hidden" id="practice-hard-btn" title="Schwierige Wörter gezielt trainieren">
+                Schwierige üben
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="quick-cloze-btn" title="Satz-Einsetz-Übung ein-/ausschalten">
+                Einsetzen: Aus
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="quick-direction-btn" title="Lernrichtung wechseln">
+                Ziel → DE
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="quick-listening-btn" title="Hör-Modus: Erst hören, dann aufdecken">
+                Hör-Modus: Aus
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="quick-autoimg-btn" title="Merkbilder automatisch beim Umdrehen laden">
+                Auto-Bild: Aus
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="toggle-filters-btn">
+                Filter
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="daily-fullscreen-btn" title="Vollbild-Lernmodus (blendet Ober- &amp; Unterleiste aus)">
+                Vollbild
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="reshuffle-btn">
+                Neu mischen
+              </button>
+            </div>
+          </div>
+
+          <div class="controls-grid" id="deck-filters-body">
+            <div>
+              <div class="field-label-row">
+                <span class="field-label">CEFR-Niveaus &amp; Ordner</span>
+                <div class="quick-links">
+                  <button type="button" class="link-btn" id="preset-b2c1">B2/C1 (Abitur)</button>
+                  <span>·</span>
+                  <button type="button" class="link-btn" id="preset-b1b2">B1/B2</button>
+                  <span>·</span>
+                  <button type="button" class="link-btn" id="preset-all">Alle</button>
+                </div>
+              </div>
+              <div class="chip-row" id="daily-level-chips"></div>
+              <div style="margin-top:0.55rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+                <select id="daily-folder-filter" class="select-sm" style="max-width:100%;" aria-label="Ordner filtern">
+                  <option value="ALL">Alle Ordner (gesamter Baum)</option>
+                </select>
+              </div>
+              <label class="checkbox-inline" style="margin-top:0.55rem;">
+                <input type="checkbox" id="daily-prioritize-learning" checked />
+                <span>Fällige &amp; „Am Lernen“-Wörter bevorzugen</span>
+              </label>
+            </div>
+
+            <div>
+              <div class="field-label-row">
+                <label class="field-label" for="daily-limit-num">Vokabeln pro Tag</label>
+                <div class="limit-num-wrap">
+                  <input type="number" id="daily-limit-num" min="5" max="100" value="20" />
+                  <span class="muted">/ Runde</span>
+                </div>
+              </div>
+              <input
+                type="range"
+                id="daily-limit-slider"
+                class="range-slider"
+                min="5"
+                max="100"
+                value="20"
+              />
+              <div class="range-ticks">
+                <span>5</span><span>20 (Optimum)</span><span>50</span><span>100</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-secondary btn-sm exit-fullscreen-btn" id="exit-learning-fullscreen-btn" title="Vollbild beenden">
+          Vollbild beenden
+        </button>
+
+        <!-- Kompaktes Tages-Management Banner -->
+        <div class="daily-mission-bar" id="daily-mission-bar"></div>
+
+        <!-- Runden-Fortschrittsbalken -->
+        <div class="round-progress" id="round-progress">
+          <div class="round-progress-meta">
+            <span id="round-progress-label">Heutige Runde: 0 / 20 abgeschlossen</span>
+            <div class="round-badges">
+              <span class="requeue-pill hidden" id="requeue-pill">0× Nochmal am Ende</span>
+              <span class="muted" id="round-remaining">Noch 20 offen</span>
+            </div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="round-progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Aktive 3D Karteikarte -->
+        <div id="daily-stage"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: SCHNELL-SORTIERUNG ==================== -->
+      <section class="tab-view hidden" id="view-triage">
+        <div class="card panel">
+          <div class="panel-header">
+            <div>
+              <h1>Schnell-Sortierung</h1>
+              <p class="muted">
+                Wische bekannte Wörter nach rechts, um sie als gekonnt abzulegen.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm hidden" id="triage-undo-btn">
+              Rückgängig<span class="kbd-only"> (Z)</span>
+            </button>
+          </div>
+
+          <div class="triage-filter-row">
+            <div class="chip-row" id="triage-level-chips"></div>
+            <div class="btn-row">
+              <select id="triage-folder-filter" class="select-sm" aria-label="Ordner in der Schnell-Sortierung filtern">
+                <option value="ALL">Alle Ordner</option>
+              </select>
+              <button type="button" class="link-btn" id="triage-preset-b2c1">B2/C1 (Abitur)</button>
+              <span class="muted">·</span>
+              <button type="button" class="link-btn" id="triage-preset-a1a2">A1/A2</button>
+              <span class="muted">·</span>
+              <button type="button" class="link-btn" id="triage-preset-b1b2">B1/B2</button>
+              <span class="muted">·</span>
+              <button type="button" class="link-btn" id="triage-preset-all">Alle</button>
+              <label class="checkbox-inline" style="margin-left:0.5rem;">
+                <input type="checkbox" id="triage-include-learning" />
+                <span>Auch „Am Lernen“ prüfen</span>
+              </label>
+            </div>
+          </div>
+          <div class="round-progress" style="margin-top:0.8rem;padding:0;">
+            <div class="round-progress-meta" style="margin-bottom:0.3rem;">
+              <span class="muted" id="triage-progress-label">Sortiert: 0%</span>
+              <span class="muted" id="triage-progress-ratio">0 / 0 sortiert</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="triage-progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="triage-stats-grid">
+          <div class="stat-box">
+            <strong class="text-amber" id="triage-stat-learning">0</strong>
+            <span>Noch lernen</span>
+          </div>
+          <div class="stat-box">
+            <strong id="triage-stat-open"><span id="unseen-pill">0</span></strong>
+            <span>Offen im Stapel</span>
+          </div>
+          <div class="stat-box">
+            <strong class="text-emerald" id="triage-stat-mastered">0</strong>
+            <span>Gekonnt</span>
+          </div>
+        </div>
+
+        <div id="triage-stage"></div>
+        <div id="triage-recent-box" class="card panel triage-recent-box hidden"></div>
+      </section>
+
+      <!-- ==================== TAB 3: ORDNER ==================== -->
+      <section class="tab-view hidden" id="view-folders">
+        <div class="card panel">
+          <div class="panel-header">
+            <div>
+              <h1>Vokabeldateien &amp; Ordner</h1>
+              <p class="muted">
+                Alle aktiven Vokabeldateien übersichtlich an einem Ort — Oxford-Unterthemen erscheinen erst bei Suche oder Bedarf.
+              </p>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="folders-new-word-btn">
+                + Neue Vokabel
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="folders-ai-sort-btn" title="Ordnet unzugeordnete Wörter automatisch passenden Themen-Unterordnern zu">
+                Auto-Sortieren
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="folders-open-json-btn">
+                Daten-Export
+              </button>
+            </div>
+          </div>
+          <div class="manager-controls" style="margin-top:0.75rem;">
+            <input
+              type="search"
+              id="folder-search-input"
+              class="search-input"
+              placeholder="Nach Vokabeldatei, Wort oder Oxford-Unterthema suchen..."
+            />
+            <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="folders-demo-deep-btn" title="Klappen zwischen kompakter Datei-Ansicht und allen Oxford-Unterthemen um">
+              Oxford-Unterthemen
+            </button>
+          </div>
+        </div>
+
+        <div class="card panel" style="margin-top:1rem;" id="folder-tree-stage"></div>
+      </section>
+
+      <!-- ==================== TAB 4: WORTLISTE & VERWALTUNG ==================== -->
+      <section class="tab-view hidden" id="view-manager">
+        <div class="manager-clean-head">
+          <div class="manager-head-row">
+            <div>
+              <h1 style="margin:0;">Wortliste <span class="clean-word-meta">(<span id="total-pill">0</span> Einträge)</span></h1>
+              <p class="muted" id="manager-summary" style="margin:0.2rem 0 0;">
+                Alle aktiven Sprachen übersichtlich an einem Ort
+              </p>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="open-add-word-btn">
+                + Vokabel
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="open-list-import-btn" title="CSV-, TSV- oder Quizlet-Liste importieren">
+                Liste importieren
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="open-deck-workshop-manager-btn" title="KI-Starter-Deck generieren oder Vokabelliste prüfen &amp; korrigieren">
+                KI-Deck &amp; Prüfer
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" id="random-word-btn" title="Zufallswort entdecken">
+                Zufall
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="export-json-btn">
+                JSON
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="export-csv-btn" title="Als CSV exportieren">
+                CSV
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="import-json-btn">
+                Import
+              </button>
+              <input type="file" id="import-json-file" accept=".json,application/json" class="hidden" />
+              <button type="button" class="btn btn-danger-soft btn-sm hidden" id="reset-mastered-btn">
+                Mastered zurücksetzen
+              </button>
+            </div>
+          </div>
+
+          <!-- Dynamische Sprach-Umschalter -->
+          <div class="lang-column-bar" id="manager-lang-tabs" role="tablist" aria-label="Sprache oder Spalten wählen">
+            <button type="button" class="lang-pill active" data-lang-mode="all">Alle Sprachen</button>
+          </div>
+
+          <!-- CEFR Level Fortschrittsbalken (kompakt & schlicht) -->
+          <div class="cefr-progress-grid compact" id="cefr-progress-grid"></div>
+
+          <!-- Formular: Neue Vokabel -->
+          <form class="add-word-form hidden" id="add-word-form">
+            <div class="add-word-grid">
+              <input required id="new-word" placeholder="Wort in Zielsprache *" />
+              <input required id="new-translation" placeholder="Deutsche Übersetzung *" />
+              <select id="new-lang">
+                <option value="en">Englisch (EN)</option>
+                <option value="fr">Französisch (FR)</option>
+              </select>
+              <select id="new-pos">
+                <option value="Verb">Verb</option>
+                <option value="Nomen">Nomen</option>
+                <option value="Adjektiv">Adjektiv</option>
+                <option value="Adverb">Adverb</option>
+                <option value="Konnektor">Konnektor</option>
+              </select>
+              <select id="new-level">
+                <option value="A1">A1</option>
+                <option value="A2">A2</option>
+                <option value="B1" selected>B1</option>
+                <option value="B2">B2</option>
+                <option value="C1">C1</option>
+                <option value="C2">C2</option>
+              </select>
+            </div>
+            <div class="add-word-grid two-col">
+              <input id="new-example" placeholder="Beispielsatz" />
+              <input id="new-mnemonic" placeholder="Kurze Eselsbrücke (optional)" />
+            </div>
+            <input
+              id="new-image-prompt"
+              placeholder="Bild-Metapher (optional)"
+            />
+            <div class="btn-row end">
+              <button type="button" class="btn btn-secondary btn-sm" id="cancel-add-word-btn">
+                Abbrechen
+              </button>
+              <button type="submit" class="btn btn-dark btn-sm">Speichern</button>
+            </div>
+          </form>
+
+          <!-- Suche & Filter -->
+          <div class="manager-controls">
+            <input
+              type="search"
+              id="manager-search"
+              class="search-input"
+              placeholder="Wort, Übersetzung, Synonym oder Beispiel suchen..."
+            />
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              id="filter-false-friends-btn"
+              title="Falsche Freunde anzeigen"
+            >
+              Falsche Freunde
+            </button>
+            <button
+              type="button"
+              class="btn btn-emerald-soft btn-sm hidden"
+              id="train-filtered-btn"
+              title="Gefilterte Vokabeln direkt trainieren"
+            >
+              Filter üben
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm hidden"
+              id="mark-filtered-active-btn"
+              title="Gefilterte als Aktiv markieren"
+            >
+              Alle als Aktiv
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm hidden"
+              id="add-filtered-loop-btn"
+              title="Gefilterte Vokabeln in deinen Daily Loop aufnehmen"
+            >
+              Gefilterte in Loop
+            </button>
+            <button
+              type="button"
+              class="link-btn hidden"
+              id="clear-filters-btn"
+              title="Alle Filter zurücksetzen"
+            >
+              Filter leeren
+            </button>
+            <div class="status-segment" id="manager-status-tabs"></div>
+            <select id="manager-level-select" class="select-sm">
+              <option value="ALL">Alle Levels</option>
+              <option value="A1">A1</option>
+              <option value="A2">A2</option>
+              <option value="B1">B1</option>
+              <option value="B2">B2</option>
+              <option value="C1">C1</option>
+            </select>
+            <select id="manager-pos-select" class="select-sm" aria-label="Wortart filtern">
+              <option value="ALL">Alle Wortarten</option>
+              <option value="Verb">Verben</option>
+              <option value="Nomen">Nomen</option>
+              <option value="Adjektiv">Adjektive</option>
+              <option value="Adverb">Adverbien</option>
+              <option value="Konnektor">Konnektoren</option>
+            </select>
+            <select id="manager-sort-select" class="select-sm" aria-label="Sortierung">
+              <option value="default">Standard</option>
+              <option value="az">A–Z</option>
+              <option value="level">CEFR-Level</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="word-list" id="manager-word-list"></div>
+      </section>
+
+      <!-- ==================== TAB 5: ABITUR-TRAINING (LISTENING · READING · MEDIATION) ==================== -->
+      <section class="tab-view hidden" id="view-abitur">
+        <div class="card panel">
+          <div class="panel-header">
+            <div>
+              <h1>Abitur-Prüfungstraining (B2/C1)</h1>
+              <p class="muted">
+                Zentralabitur-getreues Hörverstehen (2 Durchläufe), Leseverstehen mit Zeilennummern &amp; Sprachmittlung (DE → EN)
+              </p>
+            </div>
+            <div class="status-segment">
+              <button type="button" class="seg-btn active" data-abi-mode="listening">Listening (2×)</button>
+              <button type="button" class="seg-btn" data-abi-mode="reading">Reading</button>
+              <button type="button" class="seg-btn" data-abi-mode="mediation">Mediation</button>
+            </div>
+          </div>
+        </div>
+        <div id="abitur-stage"></div>
+        <div id="oral-exam-stage" style="margin-top:1.25rem;"></div>
+        <div id="word-upgrade-stage" style="margin-top:1.25rem;"></div>
+      </section>
+
+      <!-- ==================== TAB 6: DOPAMIN AUDIO/VIDEO SWIPE-FEED ==================== -->
+      <section class="tab-view hidden" id="view-feed">
+        <div id="feed-stage"></div>
+      </section>
+
+      <!-- ==================== TAB 7: TAGESRUNDE & VOKABEL-KALENDER ==================== -->
+      <section class="tab-view hidden" id="view-loop">
+        <div id="exam-autopilot-stage" style="margin-bottom:1.25rem;"></div>
+        <div id="loop-stage"></div>
+        <div id="vocab-calendar-stage" style="margin-top:1.25rem;"></div>
+        <div id="grammar-dashboard-stage" style="margin-top:1.25rem;"></div>
+      </section>
+
+      <!-- ==================== TAB 8: TTS VOKABEL-PODCAST STUDIO ==================== -->
+      <section class="tab-view hidden" id="view-podcast">
+        <div id="podcast-stage"></div>
+      </section>
+
+      <!-- ==================== TAB 9: HYBRID PDF / LATEX BUCH-READER ==================== -->
+      <section class="tab-view hidden" id="view-reader">
+        <div id="reader-stage"></div>
+      </section>
+
+      <footer class="shortcuts-footer">
+        <span><kbd>Leertaste</kbd> Umdrehen / Spicken</span>
+        <span><kbd>A</kbd> Wort</span>
+        <span><kbd>R</kbd> Beispielsatz</span>
+        <span><kbd>C</kbd> Kontext</span>
+        <span><kbd>I</kbd> Merkbild</span>
+        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> Bewerten</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> Sortieren</span>
+        <span><kbd>Z</kbd> Rückgängig</span>
+        <button type="button" class="link-btn" id="open-shortcuts-btn" title="Alle Tastenkürzel anzeigen">
+          <kbd>?</kbd> Hilfe
+        </button>
+      </footer>
+    </main>
+
+    <!-- ==================== MODAL: TASTENKÜRZEL-HILFE ==================== -->
+    <div class="modal-backdrop hidden" id="shortcuts-modal" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width:520px;">
+        <div class="modal-header">
+          <div>
+            <h2>Tastenkürzel &amp; Schnellsteuerung</h2>
+            <p class="muted">Steuere Training, Sortieren und Suche bequem per Tastatur</p>
+          </div>
+          <button type="button" class="icon-btn" id="close-shortcuts-btn" aria-label="Schließen">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-section">
+            <h3>Tägliches Training</h3>
+            <div class="shortcut-list">
+              <div><kbd>Leertaste</kbd> <span>Karte umdrehen</span></div>
+              <div><kbd>A</kbd> <span>Englisches Wort vorlesen</span></div>
+              <div><kbd>R</kbd> <span>Beispielsatz auf Rückseite vorlesen</span></div>
+              <div><kbd>C</kbd> <span>Kontext-Lückentext auf Vorderseite ein-/ausblenden</span></div>
+              <div><kbd>H</kbd> <span>Hör-Modus (Listening-First) umschalten</span></div>
+              <div><kbd>D</kbd> <span>Lernrichtung EN → DE / DE → EN wechseln</span></div>
+              <div><kbd>E</kbd> <span>Satz-Einsetz-Modus (Aktiv-Übung) umschalten</span></div>
+              <div><kbd>I</kbd> <span>Visuelles Merkbild laden / neu würfeln</span></div>
+              <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <span>Nochmal · Schwer · Gut · Einfach</span></div>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h3>Schnell-Sortierung</h3>
+            <div class="shortcut-list">
+              <div><kbd>→</kbd> <span>Kann ich schon – als gekonnt ablegen</span></div>
+              <div><kbd>←</kbd> <span>Noch lernen (ins tägliche Deck)</span></div>
+              <div><kbd>Leertaste</kbd> <span>Übersetzung kurz spicken</span></div>
+              <div><kbd>A</kbd> <span>Wort vorlesen</span></div>
+              <div><kbd>Z</kbd> <span>Letzte Entscheidung rückgängig machen</span></div>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h3>Wortliste &amp; Allgemein</h3>
+            <div class="shortcut-list">
+              <div><kbd>Shift+1</kbd> … <kbd>5</kbd> <span>Zwischen Training, Sortieren, Ordner, Wortliste &amp; Abitur wechseln</span></div>
+              <div><kbd>S</kbd> <span>Lernstatistik &amp; CEFR-Dashboard öffnen</span></div>
+              <div><kbd>/</kbd> <span>Direkt ins Suchfeld springen</span></div>
+              <div><kbd>Esc</kbd> <span>Suche leeren oder Fenster schließen</span></div>
+              <div><kbd>?</kbd> <span>Diese Tastenkürzel-Hilfe öffnen/schließen</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: LERNSTATISTIK & FORTSCHRITT ==================== -->
+    <div class="modal-backdrop hidden" id="stats-modal" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width:640px;">
+        <div class="modal-header">
+          <div>
+            <h2>Lernstatistik &amp; Fortschritt</h2>
+            <p class="muted" id="stats-modal-subtitle">
+              Dein Gesamtüberblick nach CEFR-Level und Wortart
+            </p>
+          </div>
+          <button type="button" class="icon-btn" id="close-stats-btn" aria-label="Schließen">
+            ×
+          </button>
+        </div>
+        <div class="modal-body" id="stats-modal-body"></div>
+      </div>
+    </div>
+
+    <div class="toast hidden" id="app-toast" role="status" aria-live="polite"></div>
+
+    <!-- ==================== MODAL: EINSTELLUNGEN & SPRACHDIENSTE ==================== -->
+    <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2>Einstellungen &amp; Sprachdienste</h2>
+            <p class="muted">
+              Verbinde deine eigenen API-Schlüssel – bei Limits wechselt die App automatisch zum nächsten Dienst.
+            </p>
+          </div>
+          <button type="button" class="icon-btn" id="close-settings-btn" aria-label="Schließen">
+            ×
+          </button>
+        </div>
+
+        <div class="settings-tabs-bar" id="settings-tabs-bar" role="tablist" aria-label="Einstellungs-Bereiche">
+          <button type="button" class="settings-tab-btn active" data-settings-tab="general" role="tab" aria-selected="true">Allgemein &amp; Design</button>
+          <button type="button" class="settings-tab-btn" data-settings-tab="learning" role="tab" aria-selected="false">Lernen &amp; SRS</button>
+          <button type="button" class="settings-tab-btn" data-settings-tab="ai" role="tab" aria-selected="false">KI &amp; Stimme</button>
+          <button type="button" class="settings-tab-btn" data-settings-tab="widgets" role="tab" aria-selected="false">Widgets &amp; Backup</button>
+        </div>
+
+        <div class="modal-body">
+          <!-- SEITE 1: ALLGEMEIN & DESIGN -->
+          <div class="settings-tab-page" id="settings-page-general" data-settings-page="general">
+            <div class="settings-section">
+              <h3>Darstellung</h3>
+              <p class="muted" style="margin:0 0 8px;">
+                Passe Design, Schriftart, Schriftgröße sowie Hintergrund, Text und Kästchen-Füllung nach Wunsch an.
+              </p>
+
+              <div class="appearance-group">
+                <div class="appearance-row appearance-row-stack">
+                  <div class="appearance-row-label">
+                    <strong>Design</strong>
+                    <small>Hell, Dunkel oder Papier-Look</small>
+                  </div>
+                  <div class="theme-choice-row" role="radiogroup" aria-label="App-Design wählen">
+                    <button type="button" class="theme-choice-btn active" id="theme-choice-light" data-theme-choice="light">
+                      <strong>Hell</strong>
+                      <small>Liquid Glass</small>
+                    </button>
+                    <button type="button" class="theme-choice-btn" id="theme-choice-dark" data-theme-choice="dark">
+                      <strong>Dunkel</strong>
+                      <small>Dark Mode</small>
+                    </button>
+                    <button type="button" class="theme-choice-btn" id="theme-choice-eink" data-theme-choice="eink">
+                      <strong>E-Ink</strong>
+                      <small>Papier-Look</small>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Kontrast</strong>
+                    <small>Rahmen &amp; Texttiefe</small>
+                  </div>
+                  <div class="contrast-seg" role="radiogroup" aria-label="Kontrast wählen">
+                    <button type="button" class="contrast-seg-btn active" id="appearance-contrast-default" data-contrast-choice="default">Standard</button>
+                    <button type="button" class="contrast-seg-btn" id="appearance-contrast-strong" data-contrast-choice="strong">Stark</button>
+                  </div>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Schriftart</strong>
+                    <small>Für Karten &amp; Texte</small>
+                  </div>
+                  <select id="setting-appearance-font" class="appearance-select" aria-label="Schriftart wählen">
+                    <option value="editorial">Editorial (Standard)</option>
+                    <option value="serif">Buch-Serife (Georgia)</option>
+                    <option value="handwriting">Schreibschrift (Caveat)</option>
+                    <option value="sans">Modern Sans</option>
+                    <option value="mono">Monospace</option>
+                  </select>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Schriftgröße</strong>
+                    <small>Lesbarkeit anpassen</small>
+                  </div>
+                  <select id="setting-appearance-fontsize" class="appearance-select" aria-label="Schriftgröße wählen">
+                    <option value="14">14px (Kompakt)</option>
+                    <option value="15">15px</option>
+                    <option value="16">16px (Standard)</option>
+                    <option value="17">17px (E-Ink bequem)</option>
+                    <option value="18">18px (Groß)</option>
+                    <option value="20">20px (Sehr groß)</option>
+                  </select>
+                </div>
+
+                <label class="toggle-row" style="margin-top:2px;">
+                  <span>
+                    <strong>E-Ink mit Schreibschrift</strong>
+                    <small>Verwendet im E-Ink-Modus automatisch die größere Handschrift für Vokabelkarten &amp; Titel.</small>
+                  </span>
+                  <input type="checkbox" id="setting-eink-handwriting" />
+                </label>
+              </div>
+
+              <div class="appearance-group" id="appearance-colors-group">
+                <div class="appearance-group-head">
+                  <strong id="appearance-active-theme-label">Farben · Hell</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" id="reset-appearance-theme-btn">
+                    Standard
+                  </button>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Vorlage</strong>
+                  </div>
+                  <select id="setting-theme-preset" class="appearance-select" aria-label="Farb-Vorlage wählen"></select>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Hintergrund</strong>
+                    <small>App-Fläche außen</small>
+                  </div>
+                  <div class="color-pill">
+                    <input type="color" class="color-swatch-input" id="color-picker-bg" aria-label="Hintergrundfarbe wählen" />
+                    <input type="text" class="color-hex-input" id="color-hex-bg" maxlength="7" spellcheck="false" aria-label="Hintergrund Hex-Code" />
+                  </div>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Schrift</strong>
+                    <small>Haupttext &amp; Vokabeln</small>
+                  </div>
+                  <div class="color-pill">
+                    <input type="color" class="color-swatch-input" id="color-picker-fg" aria-label="Schriftfarbe wählen" />
+                    <input type="text" class="color-hex-input" id="color-hex-fg" maxlength="7" spellcheck="false" aria-label="Schrift Hex-Code" />
+                  </div>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Ausfüllung Kästchen</strong>
+                    <small>Karten, Boxen &amp; Fenster</small>
+                  </div>
+                  <div class="color-pill">
+                    <input type="color" class="color-swatch-input" id="color-picker-surface" aria-label="Kästchen-Füllfarbe wählen" />
+                    <input type="text" class="color-hex-input" id="color-hex-surface" maxlength="7" spellcheck="false" aria-label="Kästchen-Füllung Hex-Code" />
+                  </div>
+                </div>
+
+                <div class="appearance-row">
+                  <div class="appearance-row-label">
+                    <strong>Akzent</strong>
+                    <small>Aktive Buttons &amp; Markierung</small>
+                  </div>
+                  <div class="color-pill">
+                    <input type="color" class="color-swatch-input" id="color-picker-accent" aria-label="Akzentfarbe wählen" />
+                    <input type="text" class="color-hex-input" id="color-hex-accent" maxlength="7" spellcheck="false" aria-label="Akzent Hex-Code" />
+                  </div>
+                </div>
+
+                <div class="appearance-live-preview" id="appearance-live-preview" aria-label="Live-Vorschau der Farben">
+                  <div class="appearance-preview-card" id="appearance-preview-card">
+                    <div>
+                      <strong class="appearance-preview-word">coherent</strong>
+                      <small class="appearance-preview-sub">schlüssig, zusammenhängend</small>
+                    </div>
+                    <span class="appearance-preview-pill" id="appearance-preview-pill">Gut</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Schnellwerkzeuge &amp; Darstellung</h3>
+              <div class="settings-quick-tools">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  id="theme-toggle"
+                  aria-label="Design umschalten (Hell/Dunkel)"
+                  title="Hell / Dunkel umschalten"
+                >
+                  <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  <span>Design: Hell / Dunkel</span>
+                </button>
+                <button
+                  type="button"
+                  class="glass-pill-btn"
+                  id="quick-save-progress-btn"
+                  title="Lernstand direkt auf dem Gerät sichern"
+                >
+                  <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                  <span>Lernstand speichern</span>
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  id="live-dictation-btn"
+                  aria-label="Live-Diktat ins aktive Textfeld"
+                  title="Live-Diktat direkt ins aktive Eingabefeld"
+                >
+                  <svg class="lg-svg sm" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
+                  <span>Diktat-Mikrofon</span>
+                </button>
+                <button
+                  type="button"
+                  class="mastery-chip mastery-chip-btn"
+                  id="mastery-chip"
+                  title="Lernstatistik &amp; Fortschritt öffnen"
+                >
+                  <div class="mini-bar"><div class="mini-bar-fill" id="mastery-bar-fill"></div></div>
+                  <span id="mastery-counter">0/0</span>
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn timer-btn"
+                  id="timer-toggle-btn"
+                  title="Fokus-Timer starten / pausieren (Klick) · Doppelklick = Reset"
+                >
+                  <svg class="lg-svg sm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>
+                  <span id="timer-display">00:00</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm hidden pwa-install-pill"
+                  id="pwa-install-btn"
+                  title="Als eigenständige App installieren"
+                >
+                  App installieren
+                </button>
+              </div>
+              <div class="router-strip" id="router-strip" aria-live="polite" style="display:block;border:1px solid var(--border-hairline);border-radius:8px;padding:8px 10px;background:var(--bg-subtle);">
+                <div class="router-strip-inner" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="status-dot" id="router-dot"></span>
+                  <span class="router-badge-text" id="router-status-badge" style="font-size:13px;">
+                    Sprach- &amp; Lern-Engine bereit
+                  </span>
+                  <span class="sim-indicator hidden" id="sim-indicator">TEST-MODUS</span>
+                  <button type="button" class="router-trace-btn" id="open-json-editor-btn" title="Live-JSON &amp; Daten-Editor">
+                    Daten-Editor
+                  </button>
+                  <button type="button" class="router-trace-btn" id="toggle-trace-btn">
+                    Protokoll
+                  </button>
+                </div>
+                <div class="router-trace-panel hidden" id="router-trace-panel"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SEITE 2: LERNEN & SRS -->
+          <div class="settings-tab-page hidden" id="settings-page-learning" data-settings-page="learning">
+            <div class="settings-section" id="settings-languages-section">
+              <h3>Aktive Lernsprachen</h3>
+              <p class="muted" style="margin:0 0 10px;">
+                Wähle eine oder mehrere Sprachen. Abitur-Aufgaben werden automatisch eingeblendet, sobald Englisch oder Französisch aktiv ist.
+              </p>
+              <div class="lang-chip-grid" id="settings-language-grid" role="group" aria-label="Aktive Lernsprachen verwalten"></div>
+              <div class="btn-row mt-8">
+                <button type="button" class="btn btn-secondary btn-sm" id="toggle-custom-lang-form-btn">
+                  + Eigene Sprache hinzufügen
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="reopen-onboarding-btn">
+                  Sprach-Auswahl öffnen
+                </button>
+              </div>
+              <div class="custom-lang-form hidden" id="custom-lang-form">
+                <div class="custom-lang-form-grid">
+                  <label class="input-group">
+                    <span>Name (z. B. Schwedisch) *</span>
+                    <input type="text" id="custom-lang-name" placeholder="Schwedisch" />
+                  </label>
+                  <label class="input-group">
+                    <span>Kürzel (2–4 Buchst.)</span>
+                    <input type="text" id="custom-lang-code" maxlength="6" placeholder="sv" />
+                  </label>
+                  <label class="input-group">
+                    <span>Stimm-Locale (optional)</span>
+                    <input type="text" id="custom-lang-bcp47" placeholder="sv-SE" />
+                  </label>
+                </div>
+                <label class="toggle-row small">
+                  <input type="checkbox" id="custom-lang-rtl" />
+                  <span>Rechts-nach-links-Schrift (RTL, z. B. Arabisch/Hebräisch)</span>
+                </label>
+                <div class="btn-row end">
+                  <button type="button" class="btn btn-secondary btn-sm" id="cancel-custom-lang-btn">Abbrechen</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="save-custom-lang-btn">Sprache anlegen</button>
+                </div>
+              </div>
+
+              <div class="ds-card" id="deck-sources-card">
+                <div class="ds-head">
+                  <div>
+                    <h4>Vokabeldateien &amp; aktive Lern-Decks</h4>
+                    <p class="muted ds-sub">
+                      Setze oder entferne den Haken, um einzelne Dateien fürs aktive Training zu aktivieren oder zu pausieren. <strong>Dein Lernstand bleibt dabei immer erhalten.</strong>
+                    </p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm hidden" id="deck-sources-enable-all-btn">
+                    Alle aktivieren
+                  </button>
+                </div>
+                <p class="clean-word-meta mono-metric ds-summary" id="deck-sources-summary">Lade Vokabeldateien…</p>
+                <div class="ds-list" id="deck-sources-list" role="group" aria-label="Vokabeldateien im Training auswählen"></div>
+              </div>
+
+              <div class="dw-card" id="deck-workshop-card">
+                <div class="dw-head">
+                  <div>
+                    <h4>Deck-Werkstatt: Starter-Decks &amp; Listen-Prüfer</h4>
+                    <p class="muted dw-sub">
+                      Erzeuge neue Starter-Decks oder prüfe und korrigiere eigene Vokabellisten (CSV, TSV, JSON, NDJSON, Oxford-Listen) ins Vocabeln-Format.
+                    </p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="dw-open-sync-btn" title="Zu Backup &amp; NAS-Server-Sync springen">
+                    Backup &amp; Server →
+                  </button>
+                </div>
+
+                <div class="dw-mode-tabs" role="tablist" aria-label="Deck-Werkstatt Modus">
+                  <button type="button" class="dw-mode-btn active" id="dw-mode-generate-btn" role="tab" aria-selected="true">
+                    Starter-Deck generieren
+                  </button>
+                  <button type="button" class="dw-mode-btn" id="dw-mode-validate-btn" role="tab" aria-selected="false">
+                    Liste prüfen &amp; korrigieren
+                  </button>
+                </div>
+
+                <div class="dw-grid-3">
+                  <label class="input-group">
+                    <span>Zielsprache</span>
+                    <select id="dw-lang-select" aria-label="Zielsprache für Deck-Werkstatt"></select>
+                  </label>
+                  <label class="input-group">
+                    <span>Standard-Niveau</span>
+                    <select id="dw-level-select" aria-label="CEFR-Niveau">
+                      <option value="A1">A1 (Einstieg)</option>
+                      <option value="A2">A2 (Grundlagen)</option>
+                      <option value="B1" selected>B1 (Mittelstufe)</option>
+                      <option value="B2">B2 (Fortgeschritten)</option>
+                      <option value="C1">C1 (Oberstufe / Abitur)</option>
+                      <option value="C2">C2 (Akademisch)</option>
+                    </select>
+                  </label>
+                  <label class="input-group">
+                    <span>Zielordner</span>
+                    <select id="dw-folder-select" aria-label="Zielordner für neue Karten"></select>
+                  </label>
+                </div>
+
+                <div id="dw-pane-generate" class="dw-pane">
+                  <div class="dw-grid-2">
+                    <label class="input-group">
+                      <span>Thema / Fokus</span>
+                      <input type="text" id="dw-topic-input" placeholder="z. B. Alltag, Reisen, Debatte, Technik" value="Alltag &amp; Kernwortschatz" />
+                    </label>
+                    <label class="input-group">
+                      <span>Anzahl Karten (5–60)</span>
+                      <input type="number" id="dw-count-input" min="5" max="60" value="25" />
+                    </label>
+                  </div>
+                </div>
+
+                <div id="dw-pane-validate" class="dw-pane hidden">
+                  <div class="btn-row dw-file-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="dw-file-btn">
+                      Datei laden (.csv, .tsv, .txt, .json, .ndjson)
+                    </button>
+                    <input type="file" id="dw-file-input" accept=".csv,.tsv,.txt,.json,.ndjson,text/plain,application/json" class="hidden" />
+                    <label class="dw-inline-check">
+                      <input type="checkbox" id="dw-repair-ai-chk" checked />
+                      <span>Fehlende Übersetzungen mit KI korrigieren</span>
+                    </label>
+                    <label class="dw-inline-check">
+                      <input type="checkbox" id="dw-enrich-opt-chk" />
+                      <span>Auch Beispielsätze &amp; IPA ergänzen</span>
+                    </label>
+                  </div>
+                  <textarea
+                    id="dw-raw-textarea"
+                    class="dw-textarea"
+                    rows="5"
+                    placeholder="Liste hier einfügen (z. B. CSV, Quizlet-Tab, JSON, NDJSON oder reine Wortliste wie Oxford 5000: abandon v. B2)..."
+                  ></textarea>
+                </div>
+
+                <div class="dw-router-box" id="dw-router-box">
+                  <div class="dw-router-head">
+                    <span class="dw-router-status mono-metric" id="dw-router-status" data-state="offline">Modell-Router wird geprüft…</span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="dw-recommend-btn">
+                      Modell einschätzen
+                    </button>
+                  </div>
+                  <p class="muted dw-router-reason" id="dw-router-reason">
+                    Der Server schätzt Umfang &amp; Struktur ein und schlägt das passende Modell vor. Du kannst jederzeit wechseln.
+                  </p>
+                  <label class="input-group">
+                    <span>KI-Modell-Switch (konfigurierbar über Server-.env: Gemini, DeepSeek, OpenRouter)</span>
+                    <select id="dw-model-select" aria-label="KI-Modell wählen"></select>
+                  </label>
+                </div>
+
+                <div class="btn-row dw-action-row">
+                  <button type="button" class="btn btn-primary btn-sm" id="dw-run-btn">
+                    Starter-Deck generieren
+                  </button>
+                  <span class="clean-word-meta" id="dw-result-summary">Bereit</span>
+                </div>
+
+                <div class="dw-preview-wrap" id="dw-preview-wrap"></div>
+
+                <div class="dw-footer-row">
+                  <label class="dw-inline-check">
+                    <input type="checkbox" id="dw-add-loop-chk" />
+                    <span>Direkt in den Lernloop aufnehmen</span>
+                  </label>
+                  <div class="btn-row">
+                    <button type="button" class="btn btn-secondary btn-sm" id="dw-download-json-btn" disabled>
+                      Als JSON speichern
+                    </button>
+                    <button type="button" class="btn btn-dark btn-sm" id="dw-commit-btn" disabled>
+                      Karten übernehmen
+                    </button>
+                  </div>
+                </div>
+
+                <div class="dw-history-section" id="dw-history-section">
+                  <div class="dw-history-head">
+                    <h5>Verlauf · Generierte &amp; geprüfte Decks</h5>
+                    <span class="clean-word-meta mono-metric" id="dw-history-count">Noch keine Einträge</span>
+                  </div>
+                  <div class="dw-history-list" id="dw-history-list" aria-label="Verlauf generierter und geprüfter Decks"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Tagesziel &amp; Streak-Sicherung</h3>
+              <p class="muted" style="margin:0 0 8px;">
+                Der Streak zählt erst hoch, wenn dein Tagesziel erreicht ist. <strong>20 Karten/Tag</strong> ist das wissenschaftlich begründete Optimum.
+              </p>
+              <div class="daily-goal-control-row">
+                <input
+                  type="range"
+                  id="setting-daily-goal-slider"
+                  class="range-slider"
+                  min="5"
+                  max="100"
+                  step="1"
+                  value="20"
+                  aria-label="Tagesziel Karten pro Tag"
+                />
+                <input
+                  type="number"
+                  id="setting-daily-goal"
+                  min="5"
+                  max="100"
+                  value="20"
+                  aria-label="Tagesziel Anzahl"
+                />
+              </div>
+              <div class="daily-goal-meta-row">
+                <span class="clean-word-meta mono-metric" id="setting-daily-goal-status">Heute: 0 / 20</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="reset-daily-goal-optimum-btn">
+                  Optimum (20) wiederherstellen
+                </button>
+              </div>
+              <div class="key-grid" style="margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+                <label class="input-group">
+                  <span style="font-size:12px;">Anspruchsvolle Neuwörter/Tag (B2–C2)</span>
+                  <input type="number" id="setting-new-challenging-quota" min="0" max="20" value="5" />
+                </label>
+                <label class="input-group">
+                  <span style="font-size:12px;">Leichte / Ableitbare/Tag (A2–B1)</span>
+                  <input type="number" id="setting-new-light-quota" min="0" max="20" value="3" />
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>FSRS-6 Algorithmus &amp; Personalisierung</h3>
+              <div class="fsrs-opt-header">
+                <span>Lokal gesammelte Reviews (Schwelle: 500)</span>
+                <strong class="mono-metric" id="fsrs-opt-progress-text">0 / 500</strong>
+              </div>
+              <div class="fsrs-opt-track">
+                <div class="fsrs-opt-fill" id="fsrs-opt-progress-fill" style="width:0%"></div>
+              </div>
+              <p class="muted" id="fsrs-opt-status-text" style="margin:8px 0 0;">
+                Aktuell aktiv: Offizielle FSRS-6 Standard-Gewichte (Same-Day-Review aktiv). Noch 500 Reviews bis zur lokalen Anpassung der 21 Parameter (w₀–w₂₀).
+              </p>
+              <div class="btn-row mt-8">
+                <button type="button" class="btn btn-secondary btn-sm" id="fsrs-opt-run-btn" disabled>
+                  Parameter lokal optimieren
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="fsrs-opt-reset-btn">
+                  Standard-Gewichte wiederherstellen
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Karten-Automatik</h3>
+              <label class="toggle-row">
+                <span>
+                  <strong>Bild automatisch beim Umdrehen laden</strong>
+                  <small>Wenn deaktiviert, lädt das Bild auf Wunsch beim Tippen.</small>
+                </span>
+                <input type="checkbox" id="setting-autoload-img" />
+              </label>
+
+              <label class="toggle-row">
+                <span>
+                  <strong>Wort automatisch vorlesen</strong>
+                  <small>Liest die englische Vokabel beim Erscheinen vor.</small>
+                </span>
+                <input type="checkbox" id="setting-autospeak" />
+              </label>
+            </div>
+          </div>
+
+          <!-- SEITE 3: KI & STIMME -->
+          <div class="settings-tab-page hidden" id="settings-page-ai" data-settings-page="ai">
+            <div class="settings-section">
+              <h3>Stimmen-Auswahl je Lernbereich</h3>
+              <p class="muted" style="margin:0 0 10px;">
+                Lege pro Bereich fest, ob die hochwertige <strong>KI-TTS</strong> (Gemini / Cloud) oder die schnelle <strong>Standard-Stimme</strong> (Gerät / Browser) genutzt wird.
+              </p>
+              <div class="key-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+                <label class="input-group">
+                  <span>Vokabeln &amp; Lernkarten</span>
+                  <select id="setting-tts-vocab">
+                    <option value="ai">KI-TTS (Gemini / Cloud)</option>
+                    <option value="standard">Standard-Stimme (Gerät / Browser)</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  <span>Beispielsätze</span>
+                  <select id="setting-tts-examples">
+                    <option value="ai">KI-TTS (Gemini / Cloud)</option>
+                    <option value="standard">Standard-Stimme (Gerät / Browser)</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  <span>Vokabel-Podcast</span>
+                  <select id="setting-tts-podcast">
+                    <option value="ai">KI-TTS (Gemini / Cloud)</option>
+                    <option value="standard">Standard-Stimme (Gerät / Browser)</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  <span>Buch-Reader &amp; Vorlesen</span>
+                  <select id="setting-tts-reader">
+                    <option value="standard">Standard-Stimme (Gerät / Browser)</option>
+                    <option value="ai">KI-TTS (Gemini / Cloud)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Akzent, Tempo &amp; Offline-Stimme</h3>
+              <div class="add-word-grid two-col">
+                <label class="input-group">
+                  <span>Englischer Akzent (Wörterbuch-MP3, Online-TTS &amp; Browser)</span>
+                  <select id="setting-speech-lang">
+                    <option value="en-GB">British English (Oxford · en-GB)</option>
+                    <option value="en-US">American English (en-US)</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  <span>Sprechgeschwindigkeit (<strong id="speech-rate-val">0.95×</strong>)</span>
+                  <input
+                    type="range"
+                    id="setting-speech-rate"
+                    class="range-slider"
+                    min="0.7"
+                    max="1.2"
+                    step="0.05"
+                    value="0.95"
+                  />
+                </label>
+              </div>
+              <div class="add-word-grid two-col mt-8">
+                <label class="input-group">
+                  <span>Offline Browser-Stimme (nur Englisch-Stimmen)</span>
+                  <select id="setting-voice-name">
+                    <option value="">Automatisch beste englische Stimme</option>
+                  </select>
+                </label>
+                <div class="input-group" style="justify-content:flex-end;">
+                  <span>&nbsp;</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="test-voice-btn">
+                    Englisch-Audio testen
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>API-Schlüssel (nur auf diesem Gerät gespeichert)</h3>
+              <div class="key-grid">
+                <label class="input-group">
+                  <span>Google Gemini API-Key (AI Studio / Vertex Express AQ.… · Gemini 3.8 + Live API)</span>
+                  <input type="password" id="key-gemini" placeholder="AQ.Ab8... oder AIzaSy..." autocomplete="off" />
+                </label>
+                <label class="input-group">
+                  <span>KI-Stimme (Wörter, Feed, Tagesrunde, Reader &amp; Podcast)</span>
+                  <select id="setting-ai-voice">
+                    <option value="Fenrir">Fenrir (Standard · markant &amp; ruhig)</option>
+                    <option value="Kore">Kore (klar &amp; freundlich)</option>
+                    <option value="Puck">Puck (lebendig &amp; modern)</option>
+                    <option value="Aoede">Aoede (warm &amp; erzählerisch)</option>
+                    <option value="Charon">Charon (tief &amp; fokussiert)</option>
+                    <option value="Sadaltager">Sadaltager (sachlich &amp; präzise)</option>
+                  </select>
+                </label>
+                <label class="input-group">
+                  <span>Google Cloud TTS API-Key (optional · Chirp 3 HD / Neural2 / WaveNet)</span>
+                  <input type="password" id="key-google-tts" placeholder="Optional — sonst wird automatisch der Gemini-Key genutzt" autocomplete="off" />
+                </label>
+                <label class="input-group">
+                  <span>OpenAI / GPT API-Key (gpt-4o-mini-tts, DALL-E, GPT-4o/mini)</span>
+                  <input type="password" id="key-openai" placeholder="sk-..." autocomplete="off" />
+                </label>
+                <label class="input-group">
+                  <span>Anthropic / Claude API-Key (Reader, Vision-Chat, Sonnet/Haiku)</span>
+                  <input type="password" id="key-anthropic" placeholder="sk-ant-..." autocomplete="off" />
+                </label>
+                <label class="input-group">
+                  <span>ElevenLabs API-Key (Multilingual v2 TTS · besonders natürlich)</span>
+                  <input type="password" id="key-elevenlabs" placeholder="sk_..." autocomplete="off" />
+                </label>
+              </div>
+              <div class="btn-row mt-8" style="flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-secondary btn-sm" id="test-api-connection-btn">
+                  Gemini 3.8 &amp; Fenrir-Stimme jetzt live anhören
+                </button>
+                <span class="clean-word-meta" id="api-connection-status">Schlüssel werden beim Einfügen automatisch gespeichert.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SEITE 4: WIDGETS & BACKUP -->
+          <div class="settings-tab-page hidden" id="settings-page-widgets" data-settings-page="widgets">
+            <div class="settings-section" id="settings-widget-glass-section">
+              <h3>App-Icon &amp; Widget-Glas (Live)</h3>
+              <p class="muted" style="margin:0 0 10px;">
+                Wähle zwischen drei klaren Adaptive-Icons (oben) und den drei klassischen Liquid-Glass-Designs (unten) sowie Transparenz und Helligkeit für beide Home-Screen-Widgets.
+              </p>
+
+              <div class="widget-icon-variant-grid" id="widget-icon-variant-group" role="radiogroup" aria-label="App-Icon Variante wählen">
+                <button type="button" class="widget-icon-option" data-icon-variant="4" role="radio" aria-checked="false">
+                  <img src="assets/icon-variants/variant-4.png" alt="Hell-Glas" />
+                  <span class="icon-option-label">Hell-Glas</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="4">Pro</span>
+                </button>
+                <button type="button" class="widget-icon-option" data-icon-variant="5" role="radio" aria-checked="false">
+                  <img src="assets/icon-variants/variant-5.png" alt="Obsidian" />
+                  <span class="icon-option-label">Obsidian</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="5">Pro</span>
+                </button>
+                <button type="button" class="widget-icon-option" data-icon-variant="6" role="radio" aria-checked="false">
+                  <img src="assets/icon-variants/variant-6.png" alt="Tiefblau" />
+                  <span class="icon-option-label">Tiefblau</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="6">Pro</span>
+                </button>
+                <button type="button" class="widget-icon-option active" data-icon-variant="1" role="radio" aria-checked="true">
+                  <img src="assets/icon-variants/variant-1.jpg" alt="Klares Glas" />
+                  <span class="icon-option-label">Klares Glas</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="1">Pro</span>
+                </button>
+                <button type="button" class="widget-icon-option" data-icon-variant="2" role="radio" aria-checked="false">
+                  <img src="assets/icon-variants/variant-2.jpg" alt="Milchglas" />
+                  <span class="icon-option-label">Milchglas</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="2">Pro</span>
+                </button>
+                <button type="button" class="widget-icon-option" data-icon-variant="3" role="radio" aria-checked="false">
+                  <img src="assets/icon-variants/variant-3.jpg" alt="Kristallglas" />
+                  <span class="icon-option-label">Kristallglas</span>
+                  <span class="icon-lock-pill hidden" data-icon-lock="3">Pro</span>
+                </button>
+              </div>
+              <div class="btn-row mt-8" style="flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="apply-app-icon-now-btn">
+                  App-Icon jetzt übernehmen
+                </button>
+                <span class="clean-word-meta" id="app-icon-launcher-status">Standard-Icon aktiv</span>
+              </div>
+
+              <div class="widget-glass-target-tabs" id="widget-glass-target-tabs" role="tablist" aria-label="Widget auswählen">
+                <button type="button" class="widget-target-tab active" data-widget-target="large" role="tab" aria-selected="true">
+                  Großes Widget
+                </button>
+                <button type="button" class="widget-target-tab" data-widget-target="small" role="tab" aria-selected="false">
+                  Kleines Streak-Widget
+                </button>
+              </div>
+
+              <div class="widget-glass-sliders">
+                <label class="widget-glass-slider-row">
+                  <span>Gesamt-Transparenz</span>
+                  <input type="range" id="setting-widget-opacity" class="range-slider" min="0" max="100" step="1" value="72" />
+                  <span class="mono-metric" id="setting-widget-opacity-val">72%</span>
+                </label>
+                <label class="widget-glass-slider-row">
+                  <span>Weiß (0–100 %)</span>
+                  <input type="range" id="setting-widget-white-alpha" class="range-slider" min="0" max="100" step="1" value="14" />
+                  <span class="mono-metric" id="setting-widget-white-alpha-val">14%</span>
+                </label>
+                <label class="widget-glass-slider-row">
+                  <span>Schwarz / Grau (0–100 %)</span>
+                  <input type="range" id="setting-widget-black-alpha" class="range-slider" min="0" max="100" step="1" value="72" />
+                  <span class="mono-metric" id="setting-widget-black-alpha-val">72%</span>
+                </label>
+              </div>
+
+              <div class="widget-glass-live-preview" id="widget-glass-live-preview" aria-label="Live-Vorschau für Icon und Widgets">
+                <div class="wgp-icon-tile">
+                  <img id="preview-app-icon-img" src="assets/icon-variants/variant-1.jpg" alt="Vocabeln App-Icon" />
+                </div>
+                <div class="wgp-widget-large" id="preview-large-widget">
+                  <div class="wgp-meta">Heute 12/20 · 7T</div>
+                  <div class="wgp-word">coherent</div>
+                  <div class="wgp-sub">kohärent · C2 → B1</div>
+                </div>
+                <div class="wgp-widget-streak" id="preview-streak-widget" style="position:relative;">
+                  <svg id="preview-streak-flame" viewBox="0 0 24 24" width="12" height="12" style="position:absolute;top:5px;right:5px;fill:#F59E0B;" aria-hidden="true">
+                    <path d="M13.5 2.2s.7 3.1-1.1 5.2c-1 1.2-2.2 1.8-2.2 1.8s.5-2-.8-3.5C7.3 7.7 5.5 10.5 5.5 13.6 5.5 17.7 8.4 21 12 21s6.5-3.3 6.5-7.4c0-4.3-2.7-8.7-5-11.4z" />
+                  </svg>
+                  <span class="wgp-streak-num">7</span>
+                  <span class="wgp-streak-lbl">TAGE</span>
+                </div>
+              </div>
+
+              <div class="daily-goal-meta-row" style="margin-top:8px;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="toggle-small-flame-swap-btn">
+                  Flamme: Bernstein ↔ Schwarz
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="reset-widget-glass-btn">
+                  Standard-Glas
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Als App installieren (PWA · iOS, iPad, Tablet &amp; Desktop)</h3>
+              <p class="muted" id="pwa-status-text" style="margin-bottom:0.55rem;">
+                Offline-Modus aktiv — installierbar im Vollbild ohne Browser-Leiste.
+              </p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="settings-pwa-install-btn">
+                  Als App installieren / Anleitung
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3>Ausfall-Diagnose &amp; Fehlersimulation</h3>
+              <label class="input-group">
+                <span>Ausfall-Simulation (zum Testen des automatischen Wechsels)</span>
+                <select id="setting-simulate">
+                  <option value="none">Normalbetrieb (Live-APIs + automatischer Wechsel)</option>
+                  <option value="stage1">Stufe 1 Ausfall simulieren (HTTP 429 Limit → nächster Dienst)</option>
+                  <option value="stage1_2">Stufe 1 + 2 Ausfall simulieren (HTTP 503 → Browser-Stimme)</option>
+                  <option value="all_offline">Komplett Offline simulieren (Symbol-Szene + Offline-Stimme)</option>
+                </select>
+              </label>
+              <div class="btn-row mt-8">
+                <button type="button" class="btn btn-secondary btn-sm" id="run-fallback-test-btn">
+                  Ausfall-Kaskade jetzt testen
+                </button>
+              </div>
+              <div class="fallback-test-output hidden" id="fallback-test-output"></div>
+              <label class="input-group mt-12">
+                <span>Abo- &amp; Freischaltungs-Modus (Test-Umschalter)</span>
+                <select id="setting-entitlement-mode">
+                  <option value="all_unlocked">Alle Funktionen freigeschaltet (Standard)</option>
+                  <option value="free_preview">Free-Vorschau testen (1 Sprache, Icons 2–3 gesperrt)</option>
+                </select>
+              </label>
+              <p class="muted" id="entitlement-provider-status" style="margin:6px 0 0;font-size:12px;">
+                Status: Entwicklungs-Modus (alle Inhalte freigeschaltet).
+              </p>
+            </div>
+
+            <div class="settings-section danger-zone">
+              <h3>Daten, Backup &amp; Zurücksetzen</h3>
+              <p class="muted" id="settings-storage-summary" style="margin-bottom:0.65rem;">
+                0 Merkbilder im Cache · 0 eigene Eselsbrücken gespeichert
+              </p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="app-update-migrate-btn" title="Sichert deinen Lernstand automatisch, leert veraltete Caches und lädt die App sauber neu">
+                  Jetzt aktualisieren (v2.4.0)
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="export-progress-btn">
+                  Fortschritt sichern
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="import-progress-btn">
+                  Backup-Datei wählen
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="share-backup-btn">
+                  Quick Share / Bluetooth
+                </button>
+                <input type="file" id="import-progress-file" accept=".json,application/json" class="hidden" />
+                <button type="button" class="btn btn-secondary btn-sm" id="quick-share-open-btn">
+                  Geräte verknüpfen (Quick-Share)
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="clear-img-cache-btn">
+                  Bild-Cache leeren
+                </button>
+                <button type="button" class="btn btn-danger-soft btn-sm" id="reset-all-btn">
+                  Gesamten Lernfortschritt löschen
+                </button>
+              </div>
+              <div class="field-row" style="margin-top:0.75rem;">
+                <label for="setting-reset-passcode" class="muted" style="font-size:12px;">Lösch-Passwort (optional, Standard: LÖSCHEN)</label>
+                <input type="password" id="setting-reset-passcode" placeholder="Eigenes Passwort zum Schutz vor Versehen" autocomplete="new-password" style="max-width:260px;" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <span class="settings-version-footer">Vocabeln <span id="app-version-badge">v2.4.0</span></span>
+          <button type="button" class="btn btn-primary" id="save-settings-btn">
+            Speichern &amp; schließen
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: VOLLSTÄNDIGER VOKABEL-EDITOR (MANUELL + KI-CO-PILOT) ==================== -->
+    <div class="modal-backdrop hidden" id="vocab-editor-modal" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width:720px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="vocab-editor-title">Vokabel bearbeiten</h2>
+            <p class="muted">Jedes Feld direkt editierbar — optional mit automatischem Vorschlag.</p>
+          </div>
+          <button type="button" class="icon-btn" id="close-vocab-editor-btn" aria-label="Schließen">×</button>
+        </div>
+        <form id="vocab-editor-form" class="modal-body">
+          <input type="hidden" id="ed-word-id" />
+          <div class="add-word-grid">
+            <label class="input-group">
+              <span>Wort (Zielsprache) *</span>
+              <input required id="ed-word" placeholder="z. B. abolish" />
+            </label>
+            <label class="input-group">
+              <span>Lautschrift (IPA)</span>
+              <input id="ed-phonetic" placeholder="/əˈbɒlɪʃ/" />
+            </label>
+            <label class="input-group">
+              <span>Sprache</span>
+              <select id="ed-lang">
+                <option value="en">Englisch (EN)</option>
+                <option value="fr">Französisch (FR)</option>
+              </select>
+            </label>
+            <label class="input-group">
+              <span>Wortart</span>
+              <select id="ed-pos">
+                <option value="Verb">Verb</option>
+                <option value="Nomen">Nomen</option>
+                <option value="Adjektiv">Adjektiv</option>
+                <option value="Adverb">Adverb</option>
+              </select>
+            </label>
+            <label class="input-group">
+              <span>CEFR-Level</span>
+              <select id="ed-level">
+                <option value="A1">A1</option>
+                <option value="A2">A2</option>
+                <option value="B1">B1</option>
+                <option value="B2">B2</option>
+                <option value="C1">C1</option>
+                <option value="C2">C2</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="add-word-grid two-col mt-8">
+            <label class="input-group">
+              <span>Deutsche Übersetzung *</span>
+              <input required id="ed-translation" placeholder="abschaffen, aufheben" />
+            </label>
+            <label class="input-group">
+              <span>Lernstatus &amp; Wortschatz-Typ</span>
+              <div style="display:flex;gap:0.4rem;">
+                <select id="ed-status" style="flex:1;">
+                  <option value="new">Neu</option>
+                  <option value="learning">Am Lernen</option>
+                  <option value="mastered">Gekonnt</option>
+                </select>
+                <select id="ed-scope" style="flex:1;" title="Aktiv = aktiv anwenden/einsetzen, Passiv = verstehen">
+                  <option value="passive">Passiv</option>
+                  <option value="active">Aktiv-Wortschatz</option>
+                </select>
+              </div>
+            </label>
+          </div>
+
+          <div class="input-group mt-8">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <span>Ordner-Zuordnung</span>
+              <button type="button" class="link-btn" id="ed-ai-folder-btn">Ordner vorschlagen</button>
+            </div>
+            <select id="ed-folder"></select>
+          </div>
+
+          <label class="input-group mt-8">
+            <span>Beispielsatz</span>
+            <input id="ed-example" placeholder="The government voted to abolish the outdated law." />
+          </label>
+
+          <div class="input-group mt-8">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <span>Eselsbrücke (Mnemonic)</span>
+              <button type="button" class="link-btn" id="ed-ai-mnemonic-btn">Eselsbrücke vorschlagen</button>
+            </div>
+            <textarea id="ed-mnemonic" rows="2" placeholder="Eigene oder automatische Eselsbrücke..."></textarea>
+          </div>
+
+          <div class="input-group mt-8">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+              <span>Bild-Metapher (konkrete Szene ohne Text)</span>
+              <button type="button" class="link-btn" id="ed-ai-image-btn">Merkbild erstellen</button>
+            </div>
+            <textarea id="ed-image-prompt" rows="2" placeholder="Concrete vivid metaphor scene, no text, no letters..."></textarea>
+          </div>
+
+          <div class="settings-section mt-8" style="margin-bottom:0;">
+            <h3>Manuelles Bild / SVG-Code / Upload / Zwischenablage</h3>
+            <div class="add-word-grid two-col">
+              <label class="input-group">
+                <span>Eigene Bild-URL oder Data-URI</span>
+                <input id="ed-custom-img-url" placeholder="https://... oder Bild hier einfügen (Strg+V)" />
+              </label>
+              <label class="input-group">
+                <span>Lokales Bild / SVG hochladen</span>
+                <input type="file" id="ed-img-file" accept="image/*,.svg" />
+              </label>
+            </div>
+            <label class="input-group mt-8">
+              <span>Optional: Eigener SVG-Markup-Code (&lt;svg&gt;...&lt;/svg&gt;)</span>
+              <textarea id="ed-custom-svg" rows="2" placeholder="<svg viewBox=&quot;0 0 400 220&quot;>...</svg>"></textarea>
+            </label>
+            <div id="ed-img-preview" class="ed-img-preview hidden"></div>
+          </div>
+
+          <div id="ed-review-log-box" class="ed-review-log-box hidden mt-8"></div>
+
+          <div class="modal-footer" style="padding:0.9rem 0 0;margin-top:0.85rem;">
+            <button type="button" class="btn btn-danger-soft btn-sm hidden" id="ed-delete-word-btn">Vokabel löschen</button>
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary" id="cancel-vocab-editor-btn">Abbrechen</button>
+              <button type="submit" class="btn btn-primary">Speichern</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: TRANSPARENTER LIVE-JSON / DATEN-EDITOR ==================== -->
+    <div class="modal-backdrop hidden" id="json-editor-modal" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width:780px;">
+        <div class="modal-header">
+          <div>
+            <h2>Live-JSON &amp; Daten-Editor</h2>
+            <p class="muted">
+              Komplette, lesbare Datenstruktur (Ordner, eigene Vokabeln, Überschreibungen, Lernstand &amp; Verlauf) ansehen, bearbeiten &amp; exportieren.
+            </p>
+          </div>
+          <button type="button" class="icon-btn" id="close-json-editor-btn" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="btn-row" style="justify-content:space-between;margin-bottom:0.6rem;">
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="json-format-btn">Formatieren</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="json-copy-btn">Kopieren</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="json-download-btn">Als JSON speichern</button>
+            </div>
+            <span class="muted" id="json-status-msg" style="font-size:0.78rem;font-weight:700;">Bereit</span>
+          </div>
+          <textarea id="json-editor-textarea" class="json-editor-textarea" spellcheck="false" rows="18"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="close-json-editor-footer-btn">Schließen</button>
+          <button type="button" class="btn btn-primary" id="json-apply-btn">JSON prüfen &amp; übernehmen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: ORDNER ERSTELLEN / UMBENENNEN / VERSCHIEBEN ==================== -->
+    <div class="modal-backdrop hidden" id="folder-action-modal" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width:460px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="folder-modal-title">Ordner verwalten</h2>
+            <p class="muted" id="folder-modal-subtitle"></p>
+          </div>
+          <button type="button" class="icon-btn" id="close-folder-modal-btn" aria-label="Schließen">×</button>
+        </div>
+        <form id="folder-action-form" class="modal-body">
+          <input type="hidden" id="fm-mode" />
+          <input type="hidden" id="fm-target-id" />
+          <div id="fm-name-wrap" class="input-group">
+            <span>Ordnername *</span>
+            <input id="fm-name" placeholder="z. B. Abstrakte Verben" />
+          </div>
+          <div id="fm-icon-wrap" class="input-group mt-8">
+            <span>Kürzel / Kategorie</span>
+            <input id="fm-icon" value="Ordner" maxlength="8" />
+          </div>
+          <div id="fm-parent-wrap" class="input-group mt-8 hidden">
+            <span>Ziel-Elternordner</span>
+            <select id="fm-parent-select"></select>
+          </div>
+          <div class="modal-footer" style="padding:0.9rem 0 0;margin-top:0.8rem;">
+            <button type="button" class="btn btn-secondary" id="cancel-folder-modal-btn">Abbrechen</button>
+            <button type="submit" class="btn btn-primary">Speichern</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: QUICK-SHARE (DIREKT-AUSTAUSCH IM WLAN / HOTSPOT) ==================== -->
+    <div class="modal-backdrop hidden" id="quick-share-modal" role="dialog" aria-modal="true" aria-labelledby="quick-share-title">
+      <div class="modal-card" style="max-width:500px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="quick-share-title">Geräte verknüpfen &amp; Abgleich</h2>
+            <p class="muted" id="qs-status-line">Suche nach offenen Vocabeln-Geräten im selben WLAN oder Hotspot…</p>
+          </div>
+          <button type="button" class="icon-btn" id="close-quick-share-btn" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-section" style="margin-top:0;">
+            <h3>Geräte in der Nähe</h3>
+            <div id="qs-peer-list" class="clean-vocab-list"></div>
+          </div>
+          <div class="settings-section" style="margin-bottom:0;">
+            <h3>Verknüpfte Geräte (automatischer Abgleich)</h3>
+            <p class="muted" style="margin:0 0 8px;">Verknüpfte Geräte gleichen Lernstände automatisch im Hintergrund ab und führen beide zusammen, ohne etwas zu überschreiben.</p>
+            <div id="qs-paired-list" class="clean-vocab-list"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" id="qs-refresh-btn">Neu suchen</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="qs-fallback-share-btn">Als Datei teilen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: QUICK-SHARE EMPFANG BESTÄTIGEN ==================== -->
+    <div class="modal-backdrop hidden" id="quick-share-receive-modal" role="dialog" aria-modal="true" aria-labelledby="qs-receive-title">
+      <div class="modal-card" style="max-width:460px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="qs-receive-title">Lernstand empfangen</h2>
+            <p class="muted">Direktübertragung von einem Gerät in der Nähe</p>
+          </div>
+        </div>
+        <div class="modal-body">
+          <p id="qs-incoming-summary" style="margin:0;"></p>
+          <p class="muted" style="margin:10px 0 0;font-size:13px;">Beide Lernstände werden intelligent zusammengeführt — nichts geht verloren.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="qs-decline-btn">Ablehnen</button>
+          <button type="button" class="btn btn-secondary" id="qs-accept-btn">Nur einmal übernehmen</button>
+          <button type="button" class="btn btn-primary" id="qs-accept-pair-btn">Übernehmen &amp; verknüpfen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: MEHRSTUFIGES LERNSTAND-LÖSCHEN ==================== -->
+    <div class="modal-backdrop hidden" id="reset-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="reset-confirm-title">
+      <div class="modal-card" style="max-width:440px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="reset-confirm-title">Lernstand löschen</h2>
+            <p class="muted" id="reset-step-indicator">Schritt 1 von 3 · Sicherheitsprüfung</p>
+          </div>
+          <button type="button" class="icon-btn" id="reset-modal-close-btn" aria-label="Abbrechen">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="reset-step-1">
+            <p id="reset-impact-summary" style="margin:0 0 10px;"></p>
+            <button type="button" class="btn btn-secondary btn-sm" id="reset-backup-first-btn" style="margin-bottom:12px;">
+              Vorher Backup sichern
+            </button>
+            <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="reset-ack-checkbox" style="margin-top:2px;" />
+              <span>Ich verstehe, dass mein gesamter Lernfortschritt, FSRS-Verlauf und meine Streak unwiderruflich gelöscht werden.</span>
+            </label>
+          </div>
+          <div id="reset-step-2" class="hidden">
+            <p id="reset-passcode-hint" style="margin:0 0 8px;font-size:13px;"></p>
+            <input type="password" id="reset-passcode-input" placeholder="Passwort eingeben" autocomplete="off" style="width:100%;" />
+            <p id="reset-passcode-error" class="muted hidden" style="margin:6px 0 0;color:var(--status-danger);font-size:12px;"></p>
+          </div>
+          <div id="reset-step-3" class="hidden">
+            <p style="margin:0;font-weight:600;color:var(--status-danger);">Letzte Bestätigung: Lernstand jetzt komplett zurücksetzen?</p>
+            <p class="muted" style="margin:8px 0 0;font-size:13px;">Einstellungen, API-Keys und eigene Vokabeln bleiben erhalten.</p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="reset-cancel-btn">Abbrechen</button>
+          <button type="button" class="btn btn-primary hidden" id="reset-next-step1-btn" disabled>Weiter (Schritt 2)</button>
+          <button type="button" class="btn btn-primary hidden" id="reset-next-step2-btn">Passwort prüfen</button>
+          <button type="button" class="btn btn-danger-soft hidden" id="reset-final-confirm-btn" disabled>Endgültig löschen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Language Onboarding Modal (nur beim ersten Start) -->
+    <div id="language-onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+      <div class="modal onboarding-modal">
+        <div class="modal-header">
+          <div>
+            <h2 id="onboarding-title">Welche Sprachen möchtest du lernen?</h2>
+            <p class="muted" style="margin:4px 0 0;">Wähle deine Lernsprachen — alles lässt sich später in den Einstellungen ändern.</p>
+          </div>
+          <button type="button" class="icon-btn" id="close-onboarding-btn" aria-label="Überspringen">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="onboarding-native-row">
+            <span class="muted">App- &amp; Muttersprache:</span>
+            <span class="lang-code-badge">DE</span>
+            <strong>Deutsch</strong>
+          </div>
+          <div class="lang-chip-grid" id="onboarding-language-grid" role="group" aria-label="Lernsprachen auswählen"></div>
+          <p class="muted hidden" id="onboarding-limit-hint" style="margin:10px 0 0;font-size:12px;">
+            Hinweis: In der Free-Vorschau ist 1 Lernsprache inklusive — weitere Sprachen lassen sich als Pro-Test freischalten.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="onboarding-skip-btn">Später wählen (EN + FR)</button>
+          <button type="button" class="btn btn-primary" id="onboarding-confirm-btn">Starten</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Entitlement / Pro Paywall Modal -->
+    <div id="entitlement-paywall-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="paywall-title">
+      <div class="modal paywall-modal">
+        <div class="modal-header">
+          <div>
+            <span class="paywall-eyebrow">Vocabeln Pro</span>
+            <h2 id="paywall-title" style="margin:4px 0 0;">Weitere Funktion freischalten</h2>
+          </div>
+          <button type="button" class="icon-btn" id="paywall-cancel-btn" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body">
+          <p id="paywall-description" style="margin:0 0 12px;">
+            Schalte mehrere parallele Lernsprachen und exklusive App-Icon-Varianten frei.
+          </p>
+          <ul class="paywall-benefits-list">
+            <li>Unbegrenzte Lernsprachen parallel kombinieren &amp; kreuzübersetzen</li>
+            <li>Zusätzliche Liquid-Glass-App-Icons (Milchglas &amp; Kristallglas)</li>
+            <li>Eigene benutzerdefinierte Sprachen inkl. IPA &amp; Vorlese-Stimme</li>
+          </ul>
+          <p class="muted" id="paywall-provider-note" style="margin:12px 0 0;font-size:12px;">
+            Entwicklungs-Vorschau: Freischaltung lokal testbar (später über Google Play / RevenueCat).
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="paywall-restore-btn">Käufe wiederherstellen</button>
+          <button type="button" class="btn btn-primary" id="paywall-unlock-btn">Pro jetzt freischalten</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CSV / TSV / Quizlet Listen-Importer Modal (UPG-C1) -->
+    <div id="list-import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="list-import-title">
+      <div class="modal list-import-modal">
+        <div class="modal-header">
+          <div>
+            <h2 id="list-import-title">Wortliste importieren</h2>
+            <p class="muted list-import-subtitle">CSV, TSV oder Quizlet-Listen für Englisch &amp; Französisch einfügen oder hochladen.</p>
+          </div>
+          <button type="button" class="icon-btn" id="close-list-import-btn" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body list-import-body">
+          <div class="list-import-toolbar">
+            <div class="list-import-field">
+              <label for="list-import-lang">Zielsprache</label>
+              <select id="list-import-lang">
+                <option value="en">Englisch (EN)</option>
+                <option value="fr">Französisch (FR)</option>
+              </select>
+            </div>
+            <div class="list-import-field">
+              <label for="list-import-level">Standard-Niveau</label>
+              <select id="list-import-level">
+                <option value="A1">A1</option>
+                <option value="A2">A2</option>
+                <option value="B1" selected>B1</option>
+                <option value="B2">B2</option>
+                <option value="C1">C1</option>
+                <option value="C2">C2</option>
+              </select>
+            </div>
+            <div class="list-import-field">
+              <label for="list-import-delimiter">Trennzeichen</label>
+              <select id="list-import-delimiter">
+                <option value="auto" selected>Automatisch</option>
+                <option value="tab">Tab (Quizlet / TSV)</option>
+                <option value="semicolon">Semikolon (Excel)</option>
+                <option value="comma">Komma (CSV)</option>
+                <option value="dash">Bindestrich ( - )</option>
+              </select>
+            </div>
+            <div class="list-import-field">
+              <label for="list-import-folder">Zielordner</label>
+              <select id="list-import-folder">
+                <option value="">Automatisch (Standard-Ordner)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="list-import-input-head">
+            <label for="list-import-textarea">Vokabeln einfügen (eine Zeile pro Eintrag)</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="list-import-file-btn">Datei wählen (.csv / .tsv / .txt)</button>
+            <input type="file" id="list-import-file-input" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" class="hidden" />
+          </div>
+
+          <textarea
+            id="list-import-textarea"
+            class="list-import-textarea"
+            rows="6"
+            spellcheck="false"
+            placeholder="resilient&#9;widerstandsfähig&#10;nuance&#9;Feinheit&#10;oder: Wort ; Übersetzung ; Beispielsatz"
+          ></textarea>
+
+          <div class="list-import-toggles">
+            <label class="list-import-check">
+              <input type="checkbox" id="list-import-swap" />
+              <span>Spalten tauschen (Deutsch → Zielsprache)</span>
+            </label>
+            <label class="list-import-check">
+              <input type="checkbox" id="list-import-add-loop" />
+              <span>Direkt in den Lernloop aufnehmen</span>
+            </label>
+          </div>
+
+          <p class="list-import-summary" id="list-import-summary" aria-live="polite"></p>
+          <div class="list-import-preview" id="list-import-preview"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancel-list-import-btn">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="commit-list-import-btn" disabled>Karten importieren</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: MEHRSTUFIGES LÖSCHEN EINER VOKABELDATEI ==================== -->
+    <div class="modal-backdrop hidden" id="deck-source-delete-modal" role="dialog" aria-modal="true" aria-labelledby="dsd-modal-heading">
+      <div class="modal-card" style="max-width:480px;">
+        <div class="modal-header">
+          <div>
+            <h2 id="dsd-modal-heading">Vokabeldatei sicher entfernen</h2>
+            <p class="muted" id="dsd-target-title">Datei</p>
+          </div>
+          <button type="button" class="icon-btn" id="dsd-close-btn" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="dsd-step-1" class="dsd-step">
+            <p class="dsd-impact" id="dsd-impact-summary"></p>
+            <p class="muted" style="margin:0 0 10px;">
+              Hinweis: Wenn du die Datei nur vorübergehend nicht lernen möchtest, entferne einfach den Haken in der Übersicht — dann bleiben Karten und Lernstand komplett erhalten.
+            </p>
+            <label class="dw-inline-check">
+              <input type="checkbox" id="dsd-ack-chk" />
+              <span>Ich verstehe, dass die Karten dieser Vokabeldatei entfernt werden.</span>
+            </label>
+            <div class="btn-row end mt-12">
+              <button type="button" class="btn btn-danger-soft btn-sm" id="dsd-next-1-btn" disabled>
+                Weiter zu Stufe 2/3
+              </button>
+            </div>
+          </div>
+
+          <div id="dsd-step-2" class="dsd-step hidden">
+            <label class="input-group">
+              <span id="dsd-pass-label">Stufe 2/3: Tippe zur Bestätigung „LÖSCHEN“ ein:</span>
+              <input type="text" id="dsd-pass-input" placeholder="LÖSCHEN" autocomplete="off" />
+            </label>
+            <p class="dsd-error hidden" id="dsd-pass-error"></p>
+            <div class="btn-row end mt-12">
+              <button type="button" class="btn btn-danger-soft btn-sm" id="dsd-next-2-btn">
+                Bestätigen (Stufe 3/3)
+              </button>
+            </div>
+          </div>
+
+          <div id="dsd-step-3" class="dsd-step hidden">
+            <p class="dsd-impact">
+              Letzte Sicherheitsstufe (3/3): Nach Ablauf des kurzen Countdowns wird die Vokabeldatei endgültig aus deiner Liste entfernt. Dein gespeicherter Lernstand bleibt sicher bewahrt.
+            </p>
+            <div class="btn-row end mt-12">
+              <button type="button" class="btn btn-danger-soft btn-sm" id="dsd-final-btn" disabled>
+                Datei endgültig löschen (3s)…
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="dsd-cancel-btn">Abbrechen</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

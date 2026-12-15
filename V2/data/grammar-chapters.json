@@ -1,0 +1,938 @@
+[
+  {
+    "id": "en_cap_tenses",
+    "language": "en",
+    "level": "B2",
+    "title": "Simple Past vs. Present Perfect",
+    "subtitle": "Zeitformen sicher unterscheiden & Zeitangaben richtig setzen",
+    "linkedRuleIds": ["TENSE_CONSISTENCY", "FRONTED_TIME_COMMA"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Nutze Simple Past für abgeschlossene Handlungen mit festem Zeitpunkt in der Vergangenheit (yesterday, in 2019, ago). Nutze Present Perfect, wenn eine Handlung bis in die Gegenwart wirkt oder kein fester Zeitpunkt genannt ist (since, for, yet, already).",
+      "formula": "Simple Past: V-ed / 2. Form  |  Present Perfect: have/has + Past Participle",
+      "signalWords": ["yesterday", "last year", "ago", "since", "for", "already", "yet", "ever"],
+      "commonTraps": [
+        {
+          "wrong": "Yesterday I have visited my cousin in York.",
+          "right": "Yesterday, I visited my cousin in York.",
+          "why": "'Yesterday' markiert einen abgeschlossenen Zeitpunkt -> Simple Past + Komma nach vorangestellter Zeitangabe."
+        },
+        {
+          "wrong": "I live in Munich since three years.",
+          "right": "I have lived in Munich for three years.",
+          "why": "Zeitraum bis heute verlangt Present Perfect; für eine Zeitspanne nutzt man 'for' statt 'since'."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_tense_1",
+        "type": "cloze",
+        "rule_id": "TENSE_CONSISTENCY",
+        "prompt": "Setze das Verb in der richtigen Zeitform ein (Simple Past oder Present Perfect):",
+        "sentence": "Last summer, our class ___ (travel) to Edinburgh.",
+        "acceptedAnswers": ["travelled", "traveled"],
+        "hint": "'Last summer' ist ein abgeschlossener Zeitpunkt in der Vergangenheit.",
+        "explanation": "Bei abgeschlossenen Zeitangaben ('last summer') steht immer das Simple Past: travelled / traveled."
+      },
+      {
+        "id": "en_tense_2",
+        "type": "cloze",
+        "rule_id": "TENSE_CONSISTENCY",
+        "prompt": "Ergänze die passende Verbform (Present Perfect):",
+        "sentence": "She ___ (work) on this research project since September.",
+        "acceptedAnswers": ["has worked", "has been working"],
+        "hint": "Signalwort 'since' zeigt einen Zustand bis in die Gegenwart.",
+        "explanation": "Mit 'since' steht Present Perfect (Simple oder Progressive): has worked / has been working."
+      },
+      {
+        "id": "en_tense_3",
+        "type": "spot_fix",
+        "rule_id": "FRONTED_TIME_COMMA",
+        "prompt": "Korrigiere Zeichensetzung und Wortstellung dieses Satzes:",
+        "sentence": "Yesterday went we to the museum.",
+        "acceptedAnswers": ["Yesterday, we went to the museum."],
+        "hint": "Nach einer Zeitangabe am Satzanfang folgt ein Komma und danach Subjekt vor Verb.",
+        "explanation": "Im Englischen gibt es keine Verb-Subjekt-Inversion nach Zeitangaben: 'Yesterday, we went to the museum.'"
+      },
+      {
+        "id": "en_tense_4",
+        "type": "cloze",
+        "rule_id": "TENSE_CONSISTENCY",
+        "prompt": "Setze 'since' oder 'for' korrekt ein:",
+        "sentence": "They have known each other ___ five years.",
+        "acceptedAnswers": ["for"],
+        "hint": "Handelt es sich um einen Zeitpunkt oder eine Zeitspanne?",
+        "explanation": "Für Zeiträume ('five years') nutzt man 'for', für Startpunkte ('2021') 'since'."
+      },
+      {
+        "id": "en_tense_5",
+        "type": "spot_fix",
+        "rule_id": "TENSE_CONSISTENCY",
+        "prompt": "Korrigiere den Zeitformen-Fehler im Satz:",
+        "sentence": "I have seen that documentary two weeks ago.",
+        "acceptedAnswers": ["I saw that documentary two weeks ago."],
+        "hint": "'two weeks ago' verlangt Simple Past.",
+        "explanation": "Mit 'ago' ist die Handlung klar abgeschlossen -> 'I saw that documentary two weeks ago.'"
+      }
+    ]
+  },
+  {
+    "id": "en_cap_if_clauses",
+    "language": "en",
+    "level": "B2",
+    "title": "If-Clauses (Typ I, II & III)",
+    "subtitle": "Bedingungssätze sicher bauen — ohne will/would-Falle",
+    "linkedRuleIds": ["IF_CLAUSES"],
+    "estimatedMinutes": 8,
+    "summaryCard": {
+      "coreRule": "Im if-Satz steht regulär niemals 'will' oder 'would'. Typ I beschreibt reale Bedingungen (Present -> will), Typ II unwahrscheinliche/irreale Gegenwartsfälle (Past -> would), Typ III irreale Vergangenheit (Past Perfect -> would have + V3).",
+      "formula": "Typ I: If + Present → will + V  |  Typ II: If + Past → would + V  |  Typ III: If + had + V3 → would have + V3",
+      "signalWords": ["if", "unless", "provided that", "would have", "had known"],
+      "commonTraps": [
+        {
+          "wrong": "If I would have more time, I would learn Italian.",
+          "right": "If I had more time, I would learn Italian.",
+          "why": "Typ II nutzt im if-Satz Simple Past ('had'), nicht 'would have'."
+        },
+        {
+          "wrong": "If she had studied harder, she would pass the exam.",
+          "right": "If she had studied harder, she would have passed the exam.",
+          "why": "Bei abgeschlossener Vergangenheit (Typ III) braucht der Hauptsatz 'would have + Past Participle'."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_if_1",
+        "type": "cloze",
+        "rule_id": "IF_CLAUSES",
+        "prompt": "Ergänze Typ I (reale Bedingung):",
+        "sentence": "If it ___ (rain) tomorrow, we will stay inside.",
+        "acceptedAnswers": ["rains"],
+        "hint": "Im if-Satz von Typ I steht Simple Present (3. Person Singular).",
+        "explanation": "Typ I: 'If it rains tomorrow, we will stay inside.'"
+      },
+      {
+        "id": "en_if_2",
+        "type": "cloze",
+        "rule_id": "IF_CLAUSES",
+        "prompt": "Ergänze Typ II (irreale Gegenwart):",
+        "sentence": "If I ___ (be) in your position, I would accept the offer.",
+        "acceptedAnswers": ["were", "was"],
+        "hint": "In formellem Englisch bevorzugt man 'were' für alle Personen.",
+        "explanation": "Typ II nutzt Simple Past ('were' ist Standard in Klausuren): 'If I were in your position...'."
+      },
+      {
+        "id": "en_if_3",
+        "type": "cloze",
+        "rule_id": "IF_CLAUSES",
+        "prompt": "Ergänze den Hauptsatz für Typ III (irreale Vergangenheit):",
+        "sentence": "If they had left earlier, they ___ (catch) the train.",
+        "acceptedAnswers": ["would have caught", "'d have caught"],
+        "hint": "Typ III Hauptsatz: would have + 3. Form von catch.",
+        "explanation": "Typ III kombiniert Past Perfect im if-Satz mit 'would have caught' im Hauptsatz."
+      },
+      {
+        "id": "en_if_4",
+        "type": "spot_fix",
+        "rule_id": "IF_CLAUSES",
+        "prompt": "Entferne die typische would-Falle aus diesem Satz:",
+        "sentence": "If he would listen carefully, he would understand the argument.",
+        "acceptedAnswers": ["If he listened carefully, he would understand the argument."],
+        "hint": "Ersetze 'would listen' im if-Satz durch Simple Past.",
+        "explanation": "Im if-Satz steht kein 'would': 'If he listened carefully, he would understand the argument.'"
+      },
+      {
+        "id": "en_if_5",
+        "type": "transform",
+        "rule_id": "IF_CLAUSES",
+        "prompt": "Forme mit 'unless' (= if ... not) um:",
+        "sentence": "You will miss the deadline if you do not start today. -> You will miss the deadline unless ___.",
+        "acceptedAnswers": ["you start today", "you start today."],
+        "hint": "'unless' enthält bereits die Verneinung ('not').",
+        "explanation": "Nach 'unless' folgt eine positive Verbform: 'unless you start today'."
+      }
+    ]
+  },
+  {
+    "id": "en_cap_passive_participles",
+    "language": "en",
+    "level": "C1",
+    "title": "Passive & Participle Clauses",
+    "subtitle": "Abitur-Stil veredeln: Passiv & elegante Satzverkürzung",
+    "linkedRuleIds": ["PASSIVE_PARTICIPLES"],
+    "estimatedMinutes": 8,
+    "summaryCard": {
+      "coreRule": "Das Passiv wird immer mit der passenden Form von 'to be' + Past Participle gebildet. Participle Clauses verkürzen Nebensätze: Present Participle (-ing) bei aktiver Handlung, Past Participle (V3) bei passivem Sinn — wichtig: beide Teilsätze brauchen dasselbe Subjekt!",
+      "formula": "Passiv: be (Zeitform) + V3  |  Participle: V-ing (aktiv) / V3 (passiv), Main Clause",
+      "signalWords": ["by", "having + V3", "written by", "looking at", "being discussed"],
+      "commonTraps": [
+        {
+          "wrong": "Walking through the park, the trees looked magnificent.",
+          "right": "Walking through the park, I thought the trees looked magnificent.",
+          "why": "Dangling Participle! Die Bäume gehen nicht spazieren — das Subjekt im Hauptsatz muss zur -ing-Form passen."
+        },
+        {
+          "wrong": "The report was write by two journalists.",
+          "right": "The report was written by two journalists.",
+          "why": "Passiv verlangt immer die 3. Verbform (Past Participle: written)."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_pass_1",
+        "type": "cloze",
+        "rule_id": "PASSIVE_PARTICIPLES",
+        "prompt": "Bilde das Simple-Past-Passiv:",
+        "sentence": "The new climate policy ___ (announce) yesterday.",
+        "acceptedAnswers": ["was announced"],
+        "hint": "Simple Past von 'be' (Singular) + Past Participle von 'announce'.",
+        "explanation": "Simple Past Passive (Singular): 'was announced'."
+      },
+      {
+        "id": "en_pass_2",
+        "type": "cloze",
+        "rule_id": "PASSIVE_PARTICIPLES",
+        "prompt": "Verkürze den Relativsatz mit einem Past Participle (passiver Sinn):",
+        "sentence": "The essay ___ (write) by Maya won first prize.",
+        "acceptedAnswers": ["written"],
+        "hint": "Der Aufsatz wurde geschrieben -> passives Partizip (3. Form).",
+        "explanation": "Statt 'which was written' nutzt man das knappe Past Participle: 'The essay written by Maya...'."
+      },
+      {
+        "id": "en_pass_3",
+        "type": "cloze",
+        "rule_id": "PASSIVE_PARTICIPLES",
+        "prompt": "Verkürze den Nebensatz mit einem Present Participle (aktiver Sinn):",
+        "sentence": "___ (realise) the risk, the committee postponed the vote.",
+        "acceptedAnswers": ["Realising", "Realizing", "realising", "realizing"],
+        "hint": "Das Komitee erkennt das Risiko aktiv -> -ing-Form.",
+        "explanation": "Aktive Handlung mit gleichem Subjekt: 'Realising the risk, the committee postponed the vote.'"
+      },
+      {
+        "id": "en_pass_4",
+        "type": "cloze",
+        "rule_id": "PASSIVE_PARTICIPLES",
+        "prompt": "Setze das Present-Perfect-Passiv ein:",
+        "sentence": "Several local libraries ___ (close) since 2020.",
+        "acceptedAnswers": ["have been closed"],
+        "hint": "Plural + Present Perfect Passive: have been + V3.",
+        "explanation": "Present Perfect Passive im Plural: 'have been closed'."
+      },
+      {
+        "id": "en_pass_5",
+        "type": "transform",
+        "rule_id": "PASSIVE_PARTICIPLES",
+        "prompt": "Setze den Aktivsatz ins Passiv (ohne 'by'-Agens):",
+        "sentence": "People speak English in many international institutions. -> English ___ in many international institutions.",
+        "acceptedAnswers": ["is spoken"],
+        "hint": "Simple Present Passive von 'speak'.",
+        "explanation": "Simple Present Passive: 'English is spoken in many international institutions.'"
+      }
+    ]
+  },
+  {
+    "id": "en_cap_word_order_linking",
+    "language": "en",
+    "level": "B2",
+    "title": "Satzstellung & Linking Words",
+    "subtitle": "S-P-O, Ort vor Zeit, Adverb-Position & saubere Konnektoren",
+    "linkedRuleIds": ["WORD_ORDER_SPO_PT", "NO_VERB_SPLIT", "CONNECTOR_USAGE"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Im englischen Aussagesatz gilt streng Subjekt – Prädikat – Objekt, gefolgt von Ort vor Zeit (Place before Time). Trenne Verb und direktes Objekt niemals durch Häufigkeitsadverbien. Bei Linking Words gilt: 'despite / in spite of' + Nomen/-ing, 'although / even though' + vollständiger Satz.",
+      "formula": "S – (Adverb) – V – O – Place – Time  |  despite + Nomen/-ing  vs.  although + S + V",
+      "signalWords": ["although", "despite", "in spite of", "however", "furthermore", "whereas"],
+      "commonTraps": [
+        {
+          "wrong": "Despite of the rain, we went hiking.",
+          "right": "Despite the rain, we went hiking.",
+          "why": "'despite' steht immer OHNE 'of' (nur 'in spite of' hat ein 'of')."
+        },
+        {
+          "wrong": "I watch often documentaries in the evening.",
+          "right": "I often watch documentaries in the evening.",
+          "why": "Verb und direktes Objekt ('watch documentaries') bleiben direkt zusammen; das Adverb steht vor dem Vollverb."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_wo_1",
+        "type": "spot_fix",
+        "rule_id": "NO_VERB_SPLIT",
+        "prompt": "Stelle das Adverb an die richtige Position:",
+        "sentence": "She reads always the newspaper in the morning.",
+        "acceptedAnswers": ["She always reads the newspaper in the morning."],
+        "hint": "Häufigkeitsadverbien stehen vor dem Vollverb.",
+        "explanation": "Verb und Objekt nicht trennen: 'She always reads the newspaper in the morning.'"
+      },
+      {
+        "id": "en_wo_2",
+        "type": "spot_fix",
+        "rule_id": "WORD_ORDER_SPO_PT",
+        "prompt": "Bringe Ort und Zeit in die korrekte englische Reihenfolge:",
+        "sentence": "We met yesterday at the station.",
+        "acceptedAnswers": ["We met at the station yesterday."],
+        "hint": "Merkregel: Place before Time!",
+        "explanation": "Ort ('at the station') steht vor Zeit ('yesterday'): 'We met at the station yesterday.'"
+      },
+      {
+        "id": "en_wo_3",
+        "type": "cloze",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Wähle den passenden Konnektor ('Although' oder 'Despite'):",
+        "sentence": "___ the high costs, the city invested in solar buses.",
+        "acceptedAnswers": ["Despite", "despite"],
+        "hint": "Danach folgt eine Nominalphrase ('the high costs'), kein Verb.",
+        "explanation": "Vor einem Nomen steht 'Despite' (ohne 'of')."
+      },
+      {
+        "id": "en_wo_4",
+        "type": "cloze",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Wähle 'Although' oder 'Despite':",
+        "sentence": "___ the costs were high, the city invested in solar buses.",
+        "acceptedAnswers": ["Although", "although"],
+        "hint": "Danach folgt ein kompletter Nebensatz mit Subjekt und Verb ('the costs were').",
+        "explanation": "Vor einem vollständigen Satz steht die Konjunktion 'Although'."
+      },
+      {
+        "id": "en_wo_5",
+        "type": "spot_fix",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Korrigiere den Konnektor-Fehler:",
+        "sentence": "Despite of his doubts, he agreed to the proposal.",
+        "acceptedAnswers": ["Despite his doubts, he agreed to the proposal.", "In spite of his doubts, he agreed to the proposal."],
+        "hint": "Entweder 'Despite' ohne 'of' oder 'In spite of'.",
+        "explanation": "Merke: 'Despite' niemals mit 'of' kombinieren."
+      }
+    ]
+  },
+  {
+    "id": "en_cap_reported_speech",
+    "language": "en",
+    "level": "B2",
+    "title": "Reported Speech & Backshift",
+    "subtitle": "Indirekte Rede für Mediation & Textanalyse souverän meistern",
+    "linkedRuleIds": ["REPORTED_SPEECH"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Steht das Einleitungsverb in der Vergangenheit (said, claimed, argued), rücken die Zeitformen im Nebensatz eine Stufe zurück (Backshift: Present -> Past, Past/Present Perfect -> Past Perfect, will -> would). Bei indirekten Fragen gilt normale Aussagesatz-Wortstellung (kein do/does/did!).",
+      "formula": "He said (that) + S + V (Backshift)  |  She asked if/whether + S + V",
+      "signalWords": ["claimed that", "pointed out that", "asked whether", "the previous day", "the following week"],
+      "commonTraps": [
+        {
+          "wrong": "She asked me where did I live.",
+          "right": "She asked me where I lived.",
+          "why": "Indirekte Fragen haben normale Satzstellung (Subjekt vor Verb) und kein Hilfsverb 'did'."
+        },
+        {
+          "wrong": "He said me that he was busy.",
+          "right": "He told me that he was busy.",
+          "why": "'tell' braucht ein direktes Personenobjekt ('told me'); bei 'say' steht 'to' ('said to me')."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_rep_1",
+        "type": "transform",
+        "rule_id": "REPORTED_SPEECH",
+        "prompt": "Setze in die indirekte Rede (Backshift beachten):",
+        "sentence": "\"I will call you tomorrow,\" she promised. -> She promised that she ___ me the next day.",
+        "acceptedAnswers": ["would call"],
+        "hint": "'will' wird im Backshift zu 'would'.",
+        "explanation": "Bei vergangenem Einleitungsverb ('promised') verschiebt sich 'will call' zu 'would call'."
+      },
+      {
+        "id": "en_rep_2",
+        "type": "spot_fix",
+        "rule_id": "REPORTED_SPEECH",
+        "prompt": "Korrigiere die indirekte Frage:",
+        "sentence": "The interviewer asked where did she grow up.",
+        "acceptedAnswers": ["The interviewer asked where she had grown up.", "The interviewer asked where she grew up."],
+        "hint": "Kein 'did' in indirekten Fragen — Subjekt vor Verb!",
+        "explanation": "Indirekte Fragen nutzen die normale Aussagesatzstellung: 'where she had grown up' (oder 'where she grew up')."
+      },
+      {
+        "id": "en_rep_3",
+        "type": "cloze",
+        "rule_id": "REPORTED_SPEECH",
+        "prompt": "Setze 'said' oder 'told' ein:",
+        "sentence": "The author ___ the audience that change takes patience.",
+        "acceptedAnswers": ["told"],
+        "hint": "Direkt danach folgt das Personenobjekt 'the audience' ohne 'to'.",
+        "explanation": "Vor einem direkten Personenobjekt steht 'told' (nicht 'said')."
+      },
+      {
+        "id": "en_rep_4",
+        "type": "transform",
+        "rule_id": "REPORTED_SPEECH",
+        "prompt": "Ergänze die indirekte Ja/Nein-Frage:",
+        "sentence": "\"Are you ready?\" he asked. -> He asked ___ I was ready.",
+        "acceptedAnswers": ["if", "whether"],
+        "hint": "Ja/Nein-Fragen werden mit 'if' oder 'whether' eingeleitet.",
+        "explanation": "Indirekte Entscheidungsfragen starten mit 'if' oder 'whether'."
+      },
+      {
+        "id": "en_rep_5",
+        "type": "cloze",
+        "rule_id": "REPORTED_SPEECH",
+        "prompt": "Wende den Backshift für Present Perfect an:",
+        "sentence": "\"I have finished the draft,\" Tom said. -> Tom said he ___ the draft.",
+        "acceptedAnswers": ["had finished"],
+        "hint": "Present Perfect -> Past Perfect.",
+        "explanation": "Im Backshift wird 'have finished' zu Past Perfect: 'had finished'."
+      }
+    ]
+  },
+  {
+    "id": "en_cap_gerund_infinitive",
+    "language": "en",
+    "level": "B2",
+    "title": "Gerund vs. Infinitive",
+    "subtitle": "-ing oder to-Infinitiv sicher treffen",
+    "linkedRuleIds": ["GERUND_INFINITIVE"],
+    "estimatedMinutes": 6,
+    "summaryCard": {
+      "coreRule": "Nach Präpositionen (interested in, look forward to, instead of) und bestimmten Verben (avoid, enjoy, suggest, mind, finish) steht IMMER das Gerund (-ing). Nach Verben wie decide, hope, manage, refuse, promise steht der to-Infinitiv. Achte auf Bedeutungswechsel bei stop/remember/try!",
+      "formula": "Präposition + V-ing  |  avoid / enjoy / suggest + V-ing  |  decide / manage + to + V",
+      "signalWords": ["look forward to", "avoid", "suggest", "instead of", "manage to", "decide to"],
+      "commonTraps": [
+        {
+          "wrong": "I look forward to hear from you soon.",
+          "right": "I look forward to hearing from you soon.",
+          "why": "'to' ist hier eine Präposition — deshalb folgt zwingend das Gerund ('hearing')."
+        },
+        {
+          "wrong": "He suggested to take the train.",
+          "right": "He suggested taking the train.",
+          "why": "'suggest' steht im Englischen niemals mit to-Infinitiv, sondern mit Gerund oder 'that'-Satz."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "en_ger_1",
+        "type": "cloze",
+        "rule_id": "GERUND_INFINITIVE",
+        "prompt": "Setze das Verb als Gerund oder to-Infinitiv ein:",
+        "sentence": "I am really looking forward to ___ (meet) our partner school.",
+        "acceptedAnswers": ["meeting"],
+        "hint": "'to' ist hier Teil der präpositionalen Wendung 'look forward to'.",
+        "explanation": "Nach 'look forward to' steht immer das Gerund: 'meeting'."
+      },
+      {
+        "id": "en_ger_2",
+        "type": "cloze",
+        "rule_id": "GERUND_INFINITIVE",
+        "prompt": "Setze 'avoid' + richtige Verbform ein:",
+        "sentence": "Good writers avoid ___ (repeat) the same adjective twice.",
+        "acceptedAnswers": ["repeating"],
+        "hint": "'avoid' verlangt immer die -ing-Form.",
+        "explanation": "Nach 'avoid' steht stets das Gerund: 'avoid repeating'."
+      },
+      {
+        "id": "en_ger_3",
+        "type": "cloze",
+        "rule_id": "GERUND_INFINITIVE",
+        "prompt": "Ergänze nach 'manage':",
+        "sentence": "Despite the delay, we managed ___ (reach) the harbour on time.",
+        "acceptedAnswers": ["to reach"],
+        "hint": "'manage' wird mit dem to-Infinitiv verbunden.",
+        "explanation": "Nach 'manage' folgt der to-Infinitiv: 'managed to reach'."
+      },
+      {
+        "id": "en_ger_4",
+        "type": "cloze",
+        "rule_id": "GERUND_INFINITIVE",
+        "prompt": "Ergänze nach der Präposition 'instead of':",
+        "sentence": "Instead of ___ (complain), let us propose a concrete solution.",
+        "acceptedAnswers": ["complaining"],
+        "hint": "Nach jeder Präposition steht im Englischen das Gerund.",
+        "explanation": "Präposition ('instead of') + Gerund: 'complaining'."
+      },
+      {
+        "id": "en_ger_5",
+        "type": "spot_fix",
+        "rule_id": "GERUND_INFINITIVE",
+        "prompt": "Korrigiere die Konstruktion nach 'suggest':",
+        "sentence": "The mayor suggested to build more bike lanes.",
+        "acceptedAnswers": ["The mayor suggested building more bike lanes."],
+        "hint": "'suggest' + Gerund (-ing).",
+        "explanation": "Nach 'suggest' folgt das Gerund: 'The mayor suggested building more bike lanes.'"
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_subjonctif",
+    "language": "fr",
+    "level": "B2",
+    "title": "Le Subjonctif présent",
+    "subtitle": "Auslöser erkennen & unregelmäßige Formen sicher bilden",
+    "linkedRuleIds": ["FR_SUBJONCTIF"],
+    "estimatedMinutes": 8,
+    "summaryCard": {
+      "coreRule": "Der Subjonctif steht im que-Nebensatz nach Ausdrücken der Notwendigkeit (il faut que), des Wunsches (vouloir que), des Gefühls (être content que), des Zweifels (douter que) sowie nach Konjunktionen wie bien que, pour que, avant que. Bildung: Stamm der 3. Pers. Pl. Présent + -e, -es, -e, -ions, -iez, -ent.",
+      "formula": "Auslöser + que + Stamm (ils) + -e / -es / -e / -ions / -iez / -ent",
+      "signalWords": ["il faut que", "bien que", "pour que", "je veux que", "je crains que", "avant que", "à condition que"],
+      "commonTraps": [
+        {
+          "wrong": "Il faut que tu vas à la réunion.",
+          "right": "Il faut que tu ailles à la réunion.",
+          "why": "'aller' bildet einen unregelmäßigen Subjonctif-Stamm: que j'aille, que tu ailles, qu'il aille."
+        },
+        {
+          "wrong": "Je pense qu'il soit prêt.",
+          "right": "Je pense qu'il est prêt.",
+          "why": "Bejahtes 'penser que / croire que' verlangt den Indikativ — erst verneint ('je ne pense pas que') steht der Subjonctif!"
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_subj_1",
+        "type": "cloze",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Setze das Verb im Subjonctif présent ein:",
+        "sentence": "Il faut que nous ___ (faire) des efforts pour le climat.",
+        "acceptedAnswers": ["fassions"],
+        "hint": "Unregelmäßiger Stamm von 'faire': fass- + Endung -ions.",
+        "explanation": "'faire' hat den Subjonctif-Stamm 'fass-': 'que nous fassions'."
+      },
+      {
+        "id": "fr_subj_2",
+        "type": "cloze",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Setze 'être' im Subjonctif présent ein:",
+        "sentence": "Bien qu'il ___ (être) tard, elle continue à lire.",
+        "acceptedAnswers": ["soit"],
+        "hint": "'bien que' löst immer den Subjonctif aus.",
+        "explanation": "Nach 'bien que' steht der Subjonctif: 'Bien qu'il soit tard...'."
+      },
+      {
+        "id": "fr_subj_3",
+        "type": "cloze",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Setze 'pouvoir' im Subjonctif présent ein:",
+        "sentence": "Je t'explique la règle pour que tu ___ (pouvoir) réussir.",
+        "acceptedAnswers": ["puisses"],
+        "hint": "Stamm von 'pouvoir' im Subjonctif: puiss-.",
+        "explanation": "Nach 'pour que' steht der Subjonctif: 'que tu puisses'."
+      },
+      {
+        "id": "fr_subj_4",
+        "type": "cloze",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Indikativ oder Subjonctif? Achte genau auf den Auslöser:",
+        "sentence": "Je ne pense pas qu'ils ___ (avoir) raison.",
+        "acceptedAnswers": ["aient"],
+        "hint": "Verneintes 'penser que' drückt Zweifel aus -> Subjonctif von 'avoir'.",
+        "explanation": "Nach 'je ne pense pas que' folgt der Subjonctif: 'qu'ils aient'."
+      },
+      {
+        "id": "fr_subj_5",
+        "type": "spot_fix",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Korrigiere die Verbform nach 'il faut que':",
+        "sentence": "Il faut que je vais à la bibliothèque.",
+        "acceptedAnswers": ["Il faut que j'aille à la bibliothèque."],
+        "hint": "Subjonctif von 'aller' (1. Person Singular) mit Elision j'.",
+        "explanation": "Nach 'il faut que' steht der Subjonctif: 'Il faut que j'aille à la bibliothèque.'"
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_imparfait_pc",
+    "language": "fr",
+    "level": "B1",
+    "title": "Imparfait vs. Passé Composé",
+    "subtitle": "Hintergrund und Handlung im Erzählen präzise trennen",
+    "linkedRuleIds": ["FR_IMPARFAIT_PC"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Das Imparfait malt die Kulisse: Zustände, Wetter, Gefühle, Gewohnheiten ('toujours, chaque été') und laufende Handlungen. Das Passé Composé treibt die Handlung voran: plötzliche Ereignisse ('soudain, tout à coup'), abgeschlossene Schritte und Handlungen mit klarer Dauer.",
+      "formula": "Imparfait (Hintergrund: Stamm nous + -ais/-ait)  +  Passé Composé (Ereignis: avoir/être + PP)",
+      "signalWords": ["quand soudain", "tout à coup", "autrefois", "chaque jour", "un jour", "pendant que"],
+      "commonTraps": [
+        {
+          "wrong": "Hier, il a fait beau quand je suis sorti.",
+          "right": "Hier, il faisait beau quand je suis sorti.",
+          "why": "Das Wetter ist Hintergrundbeschreibung -> Imparfait ('il faisait beau'), das Hinausgehen das Ereignis -> Passé Composé."
+        },
+        {
+          "wrong": "Elle a allé à Lyon avec sa classe.",
+          "right": "Elle est allée à Lyon avec sa classe.",
+          "why": "'aller' bildet das Passé Composé mit 'être' + Angleichung (Accord) an das feminine Subjekt ('allée')."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_imp_1",
+        "type": "cloze",
+        "rule_id": "FR_IMPARFAIT_PC",
+        "prompt": "Wähle Imparfait oder Passé Composé (laufender Hintergrund):",
+        "sentence": "Je ___ (lire) tranquillement quand le téléphone a sonné.",
+        "acceptedAnswers": ["lisais"],
+        "hint": "Das Lesen lief bereits im Hintergrund, als das Telefon klingelte.",
+        "explanation": "Laufende Hintergrundhandlung -> Imparfait: 'Je lisais tranquillement...'."
+      },
+      {
+        "id": "fr_imp_2",
+        "type": "cloze",
+        "rule_id": "FR_IMPARFAIT_PC",
+        "prompt": "Wähle Imparfait oder Passé Composé (plötzliches Ereignis):",
+        "sentence": "Il pleuvait fort quand tout à coup la lumière ___ (s'éteindre).",
+        "acceptedAnswers": ["s'est éteinte"],
+        "hint": "'tout à coup' markiert ein plötzliches Ereignis; reflexives Verb mit 'être' + femininem Accord.",
+        "explanation": "Plötzliches Ereignis -> Passé Composé: 's'est éteinte' (la lumière = feminin)."
+      },
+      {
+        "id": "fr_imp_3",
+        "type": "cloze",
+        "rule_id": "FR_IMPARFAIT_PC",
+        "prompt": "Gewohnheit in der Vergangenheit:",
+        "sentence": "Autrefois, nous ___ (passer) nos vacances en Bretagne.",
+        "acceptedAnswers": ["passions"],
+        "hint": "Signalwort 'autrefois' (früher) -> Gewohnheit.",
+        "explanation": "Wiederholte Gewohnheiten stehen im Imparfait: 'nous passions'."
+      },
+      {
+        "id": "fr_imp_4",
+        "type": "spot_fix",
+        "rule_id": "FR_IMPARFAIT_PC",
+        "prompt": "Korrigiere Hilfsverb und Accord:",
+        "sentence": "Marie a parti très tôt ce matin.",
+        "acceptedAnswers": ["Marie est partie très tôt ce matin."],
+        "hint": "'partir' steht mit 'être' und wird an 'Marie' angeglichen.",
+        "explanation": "Bewegungsverb 'partir' mit 'être' + -e: 'Marie est partie très tôt ce matin.'"
+      },
+      {
+        "id": "fr_imp_5",
+        "type": "cloze",
+        "rule_id": "FR_IMPARFAIT_PC",
+        "prompt": "Beschreibung im Hintergrund:",
+        "sentence": "Dans la salle, tout le monde ___ (être) très concentré.",
+        "acceptedAnswers": ["était"],
+        "hint": "Zustandsbeschreibung -> Imparfait von 'être' (3. Person Singular).",
+        "explanation": "Zustände und Stimmungen stehen im Imparfait: 'tout le monde était'."
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_si_conditionnel",
+    "language": "fr",
+    "level": "B2",
+    "title": "Conditionnel & Si-Sätze",
+    "subtitle": "Hypothesen und höfliche Aussagen fehlerfrei formulieren",
+    "linkedRuleIds": ["FR_CONDITIONNEL_SI"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Goldene Regel: Nach bedingendem 'si' steht NIEMALS Futur simple oder Conditionnel! Typ 1: si + Présent → Futur simple. Typ 2: si + Imparfait → Conditionnel présent. Typ 3: si + Plus-que-parfait → Conditionnel passé.",
+      "formula": "si + Présent → Futur  |  si + Imparfait → Cond. présent  |  si + PQP → Cond. passé",
+      "signalWords": ["si", "au cas où", "je voudrais", "il faudrait", "à ta place"],
+      "commonTraps": [
+        {
+          "wrong": "Si j'aurais le choix, je vivrais à Bordeaux.",
+          "right": "Si j'avais le choix, je vivrais à Bordeaux.",
+          "why": "Nach 'si' steht im Typ 2 immer das Imparfait ('j'avais'), niemals Conditionnel ('j'aurais')!"
+        },
+        {
+          "wrong": "Si il vient demain, on ira au cinéma.",
+          "right": "S'il vient demain, on ira au cinéma.",
+          "why": "Vor 'il' und 'ils' wird 'si' immer apostrophiert: 's'il / s'ils' (aber NICHT vor 'elle')."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_si_1",
+        "type": "cloze",
+        "rule_id": "FR_CONDITIONNEL_SI",
+        "prompt": "Ergänze Typ 2 (Hauptsatz im Conditionnel présent):",
+        "sentence": "Si j'avais plus de temps, j'___ (apprendre) le japonais.",
+        "acceptedAnswers": ["apprendrais"],
+        "hint": "Futurstamm von 'apprendre' (apprendr-) + Imparfait-Endung -ais.",
+        "explanation": "Typ 2: si + Imparfait → Conditionnel présent: 'j'apprendrais'."
+      },
+      {
+        "id": "fr_si_2",
+        "type": "spot_fix",
+        "rule_id": "FR_CONDITIONNEL_SI",
+        "prompt": "Entferne den typischen Conditionnel-Fehler nach 'si':",
+        "sentence": "Si tu voudrais, nous pourrions travailler ensemble.",
+        "acceptedAnswers": ["Si tu voulais, nous pourrions travailler ensemble."],
+        "hint": "Nach 'si' steht Imparfait statt Conditionnel.",
+        "explanation": "Imparfait von 'vouloir' ist 'voulais': 'Si tu voulais, nous pourrions travailler ensemble.'"
+      },
+      {
+        "id": "fr_si_3",
+        "type": "cloze",
+        "rule_id": "FR_CONDITIONNEL_SI",
+        "prompt": "Ergänze Typ 1 (reale Bedingung -> Futur simple):",
+        "sentence": "S'il fait beau samedi, nous ___ (aller) au lac.",
+        "acceptedAnswers": ["irons"],
+        "hint": "Unregelmäßiger Futurstamm von 'aller': ir- + -ons.",
+        "explanation": "Typ 1: si + Présent → Futur simple: 'nous irons'."
+      },
+      {
+        "id": "fr_si_4",
+        "type": "cloze",
+        "rule_id": "FR_CONDITIONNEL_SI",
+        "prompt": "Ergänze Typ 3 (Conditionnel passé):",
+        "sentence": "Si elle avait pris le train de 8h, elle ___ (arriver) à temps.",
+        "acceptedAnswers": ["serait arrivée"],
+        "hint": "'arriver' mit 'être' im Conditionnel + Accord an 'elle'.",
+        "explanation": "Typ 3: si + Plus-que-parfait → Conditionnel passé: 'elle serait arrivée'."
+      },
+      {
+        "id": "fr_si_5",
+        "type": "cloze",
+        "rule_id": "FR_CONDITIONNEL_SI",
+        "prompt": "Setze den richtigen Apostroph vor 'il':",
+        "sentence": "___ (Si + il) pleut, prends ton parapluie.",
+        "acceptedAnswers": ["S'il", "s'il"],
+        "hint": "Elision vor 'il'!",
+        "explanation": "'si' + 'il' wird immer zu 's'il' verschmolzen."
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_pronoms",
+    "language": "fr",
+    "level": "B2",
+    "title": "Pronoms objets (COD/COI, y, en) & Relatifs",
+    "subtitle": "Sätze flüssig verknüpfen ohne Wortwiederholungen",
+    "linkedRuleIds": ["FR_PRONOMS"],
+    "estimatedMinutes": 8,
+    "summaryCard": {
+      "coreRule": "COD (le, la, les) ersetzt direkte Objekte (wen/was?); COI (lui, leur) ersetzt Personen mit 'à' (wem?). 'y' ersetzt Orte oder Sachen mit 'à', 'en' ersetzt Mengen oder Sachen mit 'de'. Bei Relativpronomen: 'qui' = Subjekt, 'que' = direktes Objekt, 'dont' = Anschluss mit 'de', 'où' = Ort/Zeit.",
+      "formula": "COD: le/la/les  |  COI: lui/leur  |  à + Sache/Ort → y  |  de + Sache/Menge → en",
+      "signalWords": ["parler à (lui/leur)", "penser à (y)", "parler de (en / dont)", "qui + Verb", "que + Subjekt"],
+      "commonTraps": [
+        {
+          "wrong": "C'est le film que j'ai parlé hier.",
+          "right": "C'est le film dont j'ai parlé hier.",
+          "why": "'parler DE quelque chose' verlangt das Relativpronomen 'dont' statt 'que'."
+        },
+        {
+          "wrong": "Tu vas à Paris ? — Oui, j'en vais demain.",
+          "right": "Tu vas à Paris ? — Oui, j'y vais demain.",
+          "why": "Ortsangaben mit 'à' ('aller à Paris') werden durch 'y' ersetzt, nicht durch 'en'."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_pro_1",
+        "type": "cloze",
+        "rule_id": "FR_PRONOMS",
+        "prompt": "Setze das passende Relativpronomen ein ('qui', 'que', 'dont' oder 'où'):",
+        "sentence": "Voici le roman ___ le professeur nous a parlé.",
+        "acceptedAnswers": ["dont"],
+        "hint": "Man sagt 'parler DE un roman'.",
+        "explanation": "Bei Verben mit 'de' ('parler de') nutzt man immer 'dont'."
+      },
+      {
+        "id": "fr_pro_2",
+        "type": "cloze",
+        "rule_id": "FR_PRONOMS",
+        "prompt": "Ersetze 'à mes amis' durch das passende Pronomen:",
+        "sentence": "Je téléphone souvent à mes amis. -> Je ___ téléphone souvent.",
+        "acceptedAnswers": ["leur"],
+        "hint": "COI Plural (Personen nach 'téléphoner à').",
+        "explanation": "Für Personen im Plural mit 'à' steht das COI-Pronomen 'leur' (ohne -s!)."
+      },
+      {
+        "id": "fr_pro_3",
+        "type": "cloze",
+        "rule_id": "FR_PRONOMS",
+        "prompt": "Setze 'y' oder 'en' ein:",
+        "sentence": "Tu as encore du café ? — Oui, j'___ ai encore.",
+        "acceptedAnswers": ["en"],
+        "hint": "'du café' ist eine unbestimmte Menge mit Teilungsartikel 'du' (= de + le).",
+        "explanation": "Teilungsartikel und Mengenangaben ersetzt man durch 'en': 'j'en ai encore'."
+      },
+      {
+        "id": "fr_pro_4",
+        "type": "cloze",
+        "rule_id": "FR_PRONOMS",
+        "prompt": "Setze 'y' oder 'en' ein:",
+        "sentence": "Vous pensez souvent à ce projet ? — Oui, nous ___ pensons tous les jours.",
+        "acceptedAnswers": ["y"],
+        "hint": "'penser à' + Sache -> welches Pronomen?",
+        "explanation": "Sachen nach 'à' ('penser à ce projet') werden mit 'y' ersetzt."
+      },
+      {
+        "id": "fr_pro_5",
+        "type": "cloze",
+        "rule_id": "FR_PRONOMS",
+        "prompt": "Wähle 'qui' oder 'que':",
+        "sentence": "La solution ___ fonctionne le mieux est souvent la plus simple.",
+        "acceptedAnswers": ["qui"],
+        "hint": "Direkt nach der Lücke steht das Verb 'fonctionne' -> Subjekt-Relativpronomen!",
+        "explanation": "Vor einem Verb übernimmt 'qui' die Subjektrolle."
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_discours_indirect",
+    "language": "fr",
+    "level": "B2",
+    "title": "Le Discours indirect",
+    "subtitle": "Aussagen & Fragen für Résumé und Médiation indirekt wiedergeben",
+    "linkedRuleIds": ["FR_DISCOURS_INDIRECT"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Aussagen werden mit 'que' angeschlossen, Entscheidungsfragen mit 'si', Fragen mit 'qu'est-ce qui / qu'est-ce que' werden zu 'ce qui / ce que'. Steht das Einleitungsverb in der Vergangenheit (il a dit que), verschieben sich die Zeiten: Présent → Imparfait, Passé Composé → Plus-que-parfait, Futur → Conditionnel présent.",
+      "formula": "qu'est-ce que → ce que  |  Est-ce que → si  |  il a dit que + Backshift (Présent → Imparfait)",
+      "signalWords": ["il affirme que", "elle demande si", "ce qui", "ce que", "le lendemain", "la veille"],
+      "commonTraps": [
+        {
+          "wrong": "Il me demande qu'est-ce que je fais.",
+          "right": "Il me demande ce que je fais.",
+          "why": "'qu'est-ce que' darf nicht in indirekten Fragen stehen — nutze immer 'ce que' (Objekt) oder 'ce qui' (Subjekt)."
+        },
+        {
+          "wrong": "Elle a dit qu'elle vient demain.",
+          "right": "Elle a dit qu'elle venait le lendemain.",
+          "why": "Nach vergangenem Einleitungsverb ('a dit') rückt Présent ins Imparfait und 'demain' wird zu 'le lendemain'."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_di_1",
+        "type": "cloze",
+        "rule_id": "FR_DISCOURS_INDIRECT",
+        "prompt": "Wandle die direkte Frage um:",
+        "sentence": "« Qu'est-ce que tu lis ? » -> Elle me demande ___ je lis.",
+        "acceptedAnswers": ["ce que"],
+        "hint": "Direktes 'qu'est-ce que' wird in der indirekten Frage zu ...?",
+        "explanation": "'qu'est-ce que' wird im Discours indirect immer zu 'ce que'."
+      },
+      {
+        "id": "fr_di_2",
+        "type": "cloze",
+        "rule_id": "FR_DISCOURS_INDIRECT",
+        "prompt": "Wandle die Ja/Nein-Frage um:",
+        "sentence": "« Est-ce que vous venez ? » -> Il demande ___ nous venons.",
+        "acceptedAnswers": ["si"],
+        "hint": "Entscheidungsfragen werden mit 'si' (= ob) angeschlossen.",
+        "explanation": "'Est-ce que' wird in der indirekten Frage durch 'si' ersetzt."
+      },
+      {
+        "id": "fr_di_3",
+        "type": "cloze",
+        "rule_id": "FR_DISCOURS_INDIRECT",
+        "prompt": "Beachte die Zeitenfolge nach vergangenem Einleitungsverb:",
+        "sentence": "« Je suis fatigué. » -> Paul a dit qu'il ___ fatigué.",
+        "acceptedAnswers": ["était"],
+        "hint": "Présent ('suis') verschiebt sich nach 'a dit' ins Imparfait.",
+        "explanation": "Nach 'a dit que' wird Présent zu Imparfait: 'qu'il était fatigué'."
+      },
+      {
+        "id": "fr_di_4",
+        "type": "cloze",
+        "rule_id": "FR_DISCOURS_INDIRECT",
+        "prompt": "Wandle 'qu'est-ce qui' (Subjektfrage) um:",
+        "sentence": "« Qu'est-ce qui se passe ? » -> Je voudrais savoir ___ se passe.",
+        "acceptedAnswers": ["ce qui"],
+        "hint": "Direkt danach steht das Verb 'se passe' -> Subjektform.",
+        "explanation": "'qu'est-ce qui' wird in der indirekten Frage zu 'ce qui'."
+      },
+      {
+        "id": "fr_di_5",
+        "type": "cloze",
+        "rule_id": "FR_DISCOURS_INDIRECT",
+        "prompt": "Zeitenfolge für Futur simple nach 'elle a promis que':",
+        "sentence": "« Je viendrai. » -> Elle a promis qu'elle ___.",
+        "acceptedAnswers": ["viendrait"],
+        "hint": "Futur simple -> Conditionnel présent.",
+        "explanation": "In der indirekten Rede der Vergangenheit wird Futur simple zu Conditionnel présent: 'viendrait'."
+      }
+    ]
+  },
+  {
+    "id": "fr_cap_connecteurs_mediation",
+    "language": "fr",
+    "level": "C1",
+    "title": "Connecteurs & Argumentation (FR)",
+    "subtitle": "Satzanschlüsse mit Indikativ, Subjonctif oder Nomen sauber trennen",
+    "linkedRuleIds": ["CONNECTOR_USAGE", "FR_SUBJONCTIF"],
+    "estimatedMinutes": 7,
+    "summaryCard": {
+      "coreRule": "Unterscheide im Französischen genau nach dem Anschluss: 'malgré' und 'grâce à' stehen vor Nomen (niemals 'malgré que'!). 'bien que / quoique / pour que' verlangen den Subjonctif. 'pourtant / cependant / néanmoins / en revanche' verknüpfen eigenständige Hauptsätze mit Indikativ.",
+      "formula": "malgré + Nomen  |  bien que + Subjonctif  |  pourtant / néanmoins + Indikativ",
+      "signalWords": ["malgré", "bien que", "cependant", "néanmoins", "en revanche", "tandis que", "d'une part ... d'autre part"],
+      "commonTraps": [
+        {
+          "wrong": "Malgré qu'il pleut, nous sortons.",
+          "right": "Bien qu'il pleuve, nous sortons.",
+          "why": "'malgré' steht nur mit Nomen ('malgré la pluie'); für einen Nebensatz nutze 'bien que' + Subjonctif."
+        },
+        {
+          "wrong": "Grâce à la crise, beaucoup de magasins ont fermé.",
+          "right": "À cause de la crise, beaucoup de magasins ont fermé.",
+          "why": "'grâce à' ist positiv ('dank'), 'à cause de' negativ ('wegen')."
+        }
+      ]
+    },
+    "exercises": [
+      {
+        "id": "fr_con_1",
+        "type": "cloze",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Wähle 'Malgré' oder 'Bien que' (vor einem Nomen):",
+        "sentence": "___ les difficultés, le projet franco-allemand avance.",
+        "acceptedAnswers": ["Malgré", "malgré"],
+        "hint": "Danach steht eine Nomengruppe ('les difficultés'), kein Verb.",
+        "explanation": "Vor einem Nomen nutzt man die Präposition 'Malgré'."
+      },
+      {
+        "id": "fr_con_2",
+        "type": "cloze",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Positiver Grund: 'Grâce à' oder 'À cause de'?",
+        "sentence": "___ ton aide, j'ai réussi mon exposé.",
+        "acceptedAnswers": ["Grâce à", "grâce à"],
+        "hint": "Ein positives Ergebnis ('j'ai réussi') verlangt 'dank'.",
+        "explanation": "'Grâce à' leitet positive Ursachen ein ('Dank deiner Hilfe')."
+      },
+      {
+        "id": "fr_con_3",
+        "type": "cloze",
+        "rule_id": "FR_SUBJONCTIF",
+        "prompt": "Setze nach 'bien que' das Verb im Subjonctif ein:",
+        "sentence": "Bien que cette mesure ___ (être) coûteuse, elle est utile.",
+        "acceptedAnswers": ["soit"],
+        "hint": "'bien que' löst zwingend den Subjonctif aus.",
+        "explanation": "Nach 'bien que' folgt immer der Subjonctif: 'soit'."
+      },
+      {
+        "id": "fr_con_4",
+        "type": "cloze",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Ergänze das Gegenstück zu 'D'une part':",
+        "sentence": "D'une part, le numérique facilite l'accès au savoir ; ___, il exige un esprit critique.",
+        "acceptedAnswers": ["d'autre part"],
+        "hint": "Festes Argumentationspaar im Abitur-Essay.",
+        "explanation": "Das klassische Paar lautet 'D'une part ... d'autre part'."
+      },
+      {
+        "id": "fr_con_5",
+        "type": "spot_fix",
+        "rule_id": "CONNECTOR_USAGE",
+        "prompt": "Ersetze das falsche 'Malgré que' durch 'Malgré' + Nomen 'la fatigue':",
+        "sentence": "Malgré que je suis fatigué, je termine ce texte. -> ___ , je termine ce texte.",
+        "acceptedAnswers": ["Malgré la fatigue", "Malgré ma fatigue"],
+        "hint": "'Malgré' + Nomen (ohne 'que').",
+        "explanation": "'Malgré' verbindet sich direkt mit einem Nomen: 'Malgré la fatigue'."
+      }
+    ]
+  }
+]
