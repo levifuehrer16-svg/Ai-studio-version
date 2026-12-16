@@ -1,7 +1,7 @@
 {
   "id": "oxford5000-trainer-pwa",
-  "name": "Oxford 5000 — Lernstudio & Abitur",
-  "short_name": "Oxford 5000",
+  "name": "Index OS",
+  "short_name": "Index OS",
   "description": "Transparenter Oxford-5000-Vokabeltrainer, Triage-Schnellcheck, Akkordeon-Ordner & Zentralabitur-Vorbereitung im Apple-HIG & Liquid-Glass-Design.",
   "lang": "de",
   "start_url": "./",

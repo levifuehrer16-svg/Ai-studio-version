@@ -4,3 +4,4 @@ Thumbs.db
 .env
 .env.local
 .vocabeln-data/
+node_modules/

@@ -6,5 +6,10 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "simulate": "node tests/simulate-1000.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "dotenv": "^17.2.3",
+    "ws": "^8.23.2"
   }
 }

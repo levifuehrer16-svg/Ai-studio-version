@@ -34,18 +34,13 @@
         android:theme="@style/AppTheme"
         android:networkSecurityConfig="@xml/network_security_config">
 
-        <!-- Haupt-Activity: LAUNCHER-Kategorie entfernt, damit die Aliase das Icon steuern -->
+        <!-- Haupt-Activity: ohne eigenen MAIN/LAUNCHER-Filter, damit ausschließlich die <activity-alias>-Einträge das Launcher-Icon steuern -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Icon 1: Standard (muss beim Start als Einziger enabled="true" sein) -->
         <activity-alias

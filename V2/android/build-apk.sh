@@ -82,6 +82,8 @@ WEB_FILES=(
   "word-upgrade.js"
   "manifest.webmanifest"
   "sw.js"
+  "streak-service.js"
+  "segmented-slider.js"
   "sweet-spot.js"
   "synonym-branches.js"
   "ux-assistant.js"

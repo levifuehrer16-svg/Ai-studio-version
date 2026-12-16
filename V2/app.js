@@ -20,6 +20,16 @@ import { initQuickShareController } from './quick-share.js';
 import { createBookReaderController } from './book-reader.js';
 import { createVocabCalendarController, recordLearnedWordOnCalendar, formatGermanDate } from './vocab-calendar.js';
 import { createUxAssistantController, APP_VERSION } from './ux-assistant.js';
+import {
+  getLogicalDateKey,
+  getLogicalYesterdayKey,
+  reconcileFairStreak,
+  recordStreakActivity,
+  STREAK_MIN_ACTIONS_PER_DAY,
+  findJsonTextMatches,
+  parseValidStreakCount,
+} from './streak-service.js';
+import { createSegmentedSlider } from './segmented-slider.js';
 import { defaultSchedulerService } from './fsrs-scheduler.js';
 import { createFsrsOptimizerController } from './fsrs-optimizer.js';
 import {
@@ -165,10 +175,7 @@ function formatShortTimestamp(iso) {
 }
 
 function getTodayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-    d.getDate()
-  ).padStart(2, '0')}`;
+  return getLogicalDateKey();
 }
 
 /**
@@ -272,6 +279,8 @@ let baseExtraPackVocab = [];
 let softcodeDefaultSettings = { ...DEFAULT_SETTINGS };
 let state = loadState();
 let ui = {
+  rootMode: 'vocab', // 'vocab' | 'grammar'
+  grammarSection: 'overview', // 'overview' | 'quickcheck' | 'vault' | 'chapters'
   activeTab: 'loop',
   dailyEngineMode: 'classic',
   lastTodayView: 'loop',
@@ -450,7 +459,7 @@ function syncLanguageAwareChrome() {
   const abiturNavBtn = document.querySelector('.nav-tab[data-tab="abitur"]');
   if (abiturNavBtn) {
     abiturNavBtn.classList.remove('hidden');
-    const labelSpan = abiturNavBtn.querySelector('span');
+    const labelSpan = abiturNavBtn.querySelector('.nav-tab-label');
     if (labelSpan) labelSpan.textContent = abiturOk ? 'Abitur' : 'Praxis';
     else abiturNavBtn.textContent = abiturOk ? 'Abitur' : 'Praxis';
   }
@@ -859,85 +868,49 @@ function speakLanguageText(text, langTag = 'en-GB', rate = 0.95, scope = 'vocab'
 }
 
 function getYesterdayKey() {
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  return `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(
-    y.getDate()
-  ).padStart(2, '0')}`;
+  return getLogicalYesterdayKey();
 }
 
-function awardStreakIfGoalReached(streakObj, goal, today, yesterday, { announce = false } = {}) {
-  const reviewedToday = streakObj.todayDate === today ? Number(streakObj.reviewedToday || 0) : 0;
-  let count = Number(streakObj.count || 0);
-  let lastActiveDate = streakObj.lastActiveDate || null;
-  let streakAwardedDate = streakObj.streakAwardedDate || null;
-
-  if (reviewedToday >= goal && streakAwardedDate !== today) {
-    const hadYesterday = lastActiveDate === yesterday || streakAwardedDate === yesterday;
-    count = hadYesterday ? count + 1 : 1;
-    lastActiveDate = today;
-    streakAwardedDate = today;
-    if (announce && typeof showToast === 'function') {
-      showToast(
-        `Tagesziel erreicht (${reviewedToday}/${goal}) · Streak: ${count} ${count === 1 ? 'Tag' : 'Tage'} gesichert`
-      );
-    }
-  }
-
-  return {
-    count,
-    lastActiveDate,
-    streakAwardedDate,
-    reviewedToday,
-    todayDate: today,
-  };
-}
-
-function bumpStreak(increment = 1) {
+function bumpStreak(increment = 1, source = 'vocab') {
   const today = getTodayKey();
-  const yesterday = getYesterdayKey();
-  const goal = clampDailyGoal(state.settings?.dailyLimit);
-  const prevReviewed = state.streak?.todayDate === today ? Number(state.streak?.reviewedToday || 0) : 0;
-  const nextReviewed = Math.max(0, prevReviewed + Math.max(0, Number(increment) || 0));
+  const result = recordStreakActivity(state.streak || {}, {
+    increment,
+    source,
+    todayKey: today,
+  });
+  state.streak = result.streak;
 
-  state.streak = awardStreakIfGoalReached(
-    {
-      ...state.streak,
-      reviewedToday: nextReviewed,
-      todayDate: today,
-    },
-    goal,
-    today,
-    yesterday,
-    { announce: increment > 0 }
-  );
+  if (result.justSecuredToday && typeof showToast === 'function') {
+    const count = state.streak.count;
+    showToast(
+      `Heute erledigt ✓ · Streak: ${count} ${count === 1 ? 'Tag' : 'Tage'}`
+    );
+  }
 }
 
 function reconcileStreakWithDailyGoal({ announce = false } = {}) {
   const today = getTodayKey();
-  const yesterday = getYesterdayKey();
-  const goal = clampDailyGoal(state.settings?.dailyLimit);
-  state.streak = awardStreakIfGoalReached(
-    { ...(state.streak || {}) },
-    goal,
-    today,
-    yesterday,
-    { announce }
-  );
+  state.streak = reconcileFairStreak(state.streak || {}, today);
+  if (announce && state.streak?.streakAwardedDate === today && typeof showToast === 'function') {
+    const count = state.streak.count;
+    showToast(`Heute erledigt ✓ · Streak: ${count} ${count === 1 ? 'Tag' : 'Tage'}`);
+  }
 }
 
 function getUnifiedStreakSnapshot() {
   const today = getTodayKey();
   const goal = clampDailyGoal(state.settings?.dailyLimit);
-  const streakDays = Number(state.streak?.count || 0);
+  const reconciled = reconcileFairStreak(state.streak || {}, today);
+  const streakDays = Number(reconciled.count || 0);
   const loopStats = typeof dailyLoopController !== 'undefined' ? dailyLoopController.getStats() : null;
-  const reviewedToday = state.streak?.todayDate === today ? Number(state.streak?.reviewedToday || 0) : 0;
+  const reviewedToday = reconciled.todayDate === today ? Number(reconciled.reviewedToday || 0) : 0;
   const doneInLoop = Number(loopStats?.doneToday || 0);
-  const completedToday = reviewedToday >= goal;
+  const completedToday =
+    reconciled.streakAwardedDate === today || reviewedToday >= STREAK_MIN_ACTIONS_PER_DAY;
   const loopRemaining = Number(loopStats?.remainingToday || 0);
   const deckFallback = Array.isArray(state.dailyDeck?.queue) ? state.dailyDeck.queue.length : 0;
   const remainingCards = loopRemaining > 0 ? loopRemaining : deckFallback;
-  const cardsNeededForStreak = completedToday ? 0 : Math.max(1, goal - reviewedToday);
+  const cardsNeededForStreak = completedToday ? 0 : 1;
   return {
     streakDays,
     completedToday,
@@ -946,6 +919,8 @@ function getUnifiedStreakSnapshot() {
     reviewedToday,
     dailyGoal: goal,
     doneInLoop,
+    bufferDays: reconciled.bufferDays,
+    rechargeProgress: reconciled.rechargeProgress,
   };
 }
 
@@ -1998,14 +1973,14 @@ function renderHeaderStats() {
   const streakStatusEl = document.getElementById('streak-status-label');
   if (streakStatusEl) {
     streakStatusEl.textContent = unified.completedToday
-      ? '· Heute gesichert ✓'
-      : `· ${unified.reviewedToday}/${unified.dailyGoal}`;
+      ? '· Heute erledigt ✓'
+      : '· Heute noch offen';
   }
   if (streakChipEl) {
     streakChipEl.classList.toggle('is-secured', unified.completedToday);
     streakChipEl.title = unified.completedToday
-      ? `Heute gesichert ✓ (${streakCount} ${streakCount === 1 ? 'Tag' : 'Tage'} · ${unified.reviewedToday}/${unified.dailyGoal})`
-      : `Noch ${unified.cardsNeededForStreak} ${unified.cardsNeededForStreak === 1 ? 'Karte' : 'Karten'} bis Streak-Sicherung (${unified.reviewedToday}/${unified.dailyGoal})`;
+      ? `Heute erledigt ✓ (${streakCount} ${streakCount === 1 ? 'Tag' : 'Tage'} · ${unified.reviewedToday} Lern-Aktion(en) heute)`
+      : `Noch 1 Lern-Aktion (Vokabel, Grammatik oder Reader) für heute offen`;
   }
   if (typeof window !== 'undefined' && window.AndroidWidget && vocab.length > 0) {
     try {
@@ -2030,6 +2005,16 @@ function renderHeaderStats() {
   }
 
   syncLanguageAwareChrome();
+  const isGrammarRoot = ui.rootMode === 'grammar';
+  document.getElementById('root-view-vocab')?.classList.toggle('hidden', isGrammarRoot);
+  document.getElementById('root-view-grammar')?.classList.toggle('hidden', !isGrammarRoot);
+  document.querySelector('.nav-tabs')?.classList.toggle('hidden', isGrammarRoot);
+  rootModeSlider?.setValue(isGrammarRoot ? 'grammar' : 'vocab', {
+    emit: false,
+    tone: isGrammarRoot ? 'grammar' : 'vocab',
+  });
+  grammarBottomSlider?.setValue(ui.grammarSection || 'overview', { emit: false });
+
   // Active 5-tab state + sub-navigation mapping
   const mainTab = resolveMainTab(ui.activeTab, ui.dailyEngineMode);
   document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -4662,7 +4647,8 @@ function renderWidgetGlassSettingsUi() {
 
   const applyNowBtn = document.getElementById('apply-app-icon-now-btn');
   const statusEl = document.getElementById('app-icon-launcher-status');
-  const bridge = typeof window !== 'undefined' ? window.AndroidWidget : null;
+  const bridge =
+    typeof window !== 'undefined' ? window.AndroidIconBridge || window.AndroidWidget : null;
   let launcherStatus = null;
   if (bridge && typeof bridge.getActiveLauncherIconStatus === 'function') {
     try {
@@ -4728,9 +4714,9 @@ function applyWidgetAppearanceChange(patch = {}, { pushAndroid = true, target = 
   persistState();
   renderWidgetGlassSettingsUi();
 
-  if (pushAndroid && typeof window !== 'undefined' && window.AndroidWidget) {
+  if (pushAndroid && typeof window !== 'undefined' && (window.AndroidWidget || window.AndroidIconBridge)) {
     try {
-      if (typeof window.AndroidWidget.updateWidgetAppearanceSplit === 'function') {
+      if (window.AndroidWidget && typeof window.AndroidWidget.updateWidgetAppearanceSplit === 'function') {
         window.AndroidWidget.updateWidgetAppearanceSplit(
           normalized.large.opacity,
           normalized.large.whiteAlpha,
@@ -4741,7 +4727,7 @@ function applyWidgetAppearanceChange(patch = {}, { pushAndroid = true, target = 
           normalized.iconVariant,
           normalized.iconOpacity
         );
-      } else if (typeof window.AndroidWidget.updateWidgetAppearance === 'function') {
+      } else if (window.AndroidWidget && typeof window.AndroidWidget.updateWidgetAppearance === 'function') {
         window.AndroidWidget.updateWidgetAppearance(
           normalized.large.opacity,
           normalized.large.whiteAlpha,
@@ -4750,10 +4736,11 @@ function applyWidgetAppearanceChange(patch = {}, { pushAndroid = true, target = 
           normalized.iconOpacity
         );
       }
-      if (patch.iconVariant !== undefined && typeof window.AndroidWidget.setAppIconVariant === 'function') {
-        window.AndroidWidget.setAppIconVariant(normalized.iconVariant);
+      const iconBridge = window.AndroidIconBridge || window.AndroidWidget;
+      if (patch.iconVariant !== undefined && typeof iconBridge?.setAppIconVariant === 'function') {
+        iconBridge.setAppIconVariant(normalized.iconVariant);
       }
-      if (typeof window.AndroidWidget.setSmallWidgetFlameSwap === 'function') {
+      if (window.AndroidWidget && typeof window.AndroidWidget.setSmallWidgetFlameSwap === 'function') {
         window.AndroidWidget.setSmallWidgetFlameSwap(Boolean(normalized.small.flameSwap));
       }
     } catch {
@@ -4948,8 +4935,8 @@ function openStatsModal() {
         <small>Aktiv vs. Passiv</small>
       </div>
       <div class="stats-kpi-card">
-        <strong>${state.streak?.count || 0} ${(state.streak?.count || 0) === 1 ? 'Tag' : 'Tage'}</strong>
-        <small>Heute: ${reviewedToday}/${dailyGoal} · ${learning} am Lernen</small>
+        <strong>${getUnifiedStreakSnapshot().streakDays} ${getUnifiedStreakSnapshot().streakDays === 1 ? 'Tag' : 'Tage'}</strong>
+        <small>${getUnifiedStreakSnapshot().completedToday ? 'Heute erledigt ✓' : 'Heute noch offen'} · ${reviewedToday} Aktionen (${learning} am Lernen)</small>
       </div>
       <div class="stats-kpi-card">
         <strong>${falseFriendsMastered}/${falseFriends}</strong>
@@ -5435,6 +5422,12 @@ function openJsonEditor() {
     },
   };
   ta.value = JSON.stringify(snapshot, null, 2);
+  const streakInput = document.getElementById('json-streak-input');
+  if (streakInput) streakInput.value = String(Math.max(0, Number(state.streak?.count || 0)));
+  const searchInput = document.getElementById('json-search-input');
+  if (searchInput) searchInput.value = '';
+  const searchCount = document.getElementById('json-search-count');
+  if (searchCount) searchCount.textContent = '0 / 0';
   if (statusEl) {
     statusEl.textContent = `✓ Gültiges JSON · ${mergedFolders.length} Ordner (${baseFolders.length} Softcode) · ${Object.keys(state.progress || {}).length} Lernstände`;
   }
@@ -5736,6 +5729,9 @@ const bookReaderController = createBookReaderController({
       example: card.example || card.contextMeaning || '',
       language: card.language || 'en',
     });
+    bumpStreak(1, 'reader');
+    persistState();
+    renderHeaderStats();
   },
   onMarkMastered: (card) => {
     const existing = getVocabById(card.id) || getAllVocab().find((w) => w.word.toLowerCase() === String(card.word || '').toLowerCase());
@@ -5752,11 +5748,19 @@ const bookReaderController = createBookReaderController({
       language: card.language || 'en',
       source: 'book_mastered',
     });
+    bumpStreak(1, 'reader');
     persistState();
     renderHeaderStats();
     showToast(`„${card.word}“ als gemeistert markiert`);
   },
-  onContextChanged: (ctx) => uxAssistantController.setActiveLearningContext(ctx),
+  onContextChanged: (ctx) => {
+    uxAssistantController.setActiveLearningContext(ctx);
+    if (ctx && (ctx.word || ctx.page) && state.streak?.streakAwardedDate !== getTodayKey()) {
+      bumpStreak(1, 'reader');
+      persistState();
+      renderHeaderStats();
+    }
+  },
   showToast,
 });
 
@@ -5838,6 +5842,8 @@ const grammarSubmissionsUi = createGrammarSubmissionsUi({
   getSettings: () => state.settings,
   getRules: () => grammarTrackerController.getRules(),
   onTracked: () => {
+    bumpStreak(1, 'grammar');
+    persistState();
     learnerProfileController.refresh?.();
     renderAll();
   },
@@ -5845,9 +5851,14 @@ const grammarSubmissionsUi = createGrammarSubmissionsUi({
 });
 
 let grammarDashboard = null;
+let rootModeSlider = null;
+let grammarBottomSlider = null;
 
 const launchVaultQuickCheck = ({ language = 'all', focusRuleId = null } = {}) => {
+  ui.rootMode = 'grammar';
+  ui.grammarSection = 'quickcheck';
   grammarDashboard?.setView('chapters');
+  renderAll();
   grammarChaptersUi.startDiagnostic(language, { focusRuleId });
 };
 
@@ -5859,6 +5870,8 @@ const grammarChaptersUi = createGrammarChaptersUi({
   onStartDrill: startGrammarLiveDrill,
   onOpenVault: () => grammarDashboard?.setView('vault'),
   onTracked: () => {
+    bumpStreak(1, 'grammar');
+    persistState();
     learnerProfileController.refresh?.();
     renderAll();
   },
@@ -5870,10 +5883,13 @@ const grammarVaultUi = createGrammarVaultUi({
   getRules: () => grammarTrackerController.getRules(),
   onStartQuickCheck: launchVaultQuickCheck,
   onOpenRuleChapter: (ruleId) => {
+    ui.rootMode = 'grammar';
     grammarDashboard?.setView('chapters');
     grammarChaptersUi.openChapterByRuleId(ruleId);
   },
   onTracked: () => {
+    bumpStreak(1, 'grammar');
+    persistState();
     learnerProfileController.refresh?.();
     renderAll();
   },
@@ -5890,6 +5906,12 @@ grammarDashboard = createGrammarDashboard({
   renderSubmissions: (mountEl) => grammarSubmissionsUi.render(mountEl),
   renderVault: (mountEl) => grammarVaultUi.render(mountEl),
   renderChapters: (mountEl) => grammarChaptersUi.render(mountEl),
+  onViewChange: (view) => {
+    if (ui.grammarSection !== 'quickcheck' || view !== 'chapters') {
+      ui.grammarSection = view;
+    }
+    grammarBottomSlider?.setValue(ui.grammarSection || view, { emit: false });
+  },
 });
 
 const examPlanController = createExamPlanController({
@@ -5934,12 +5956,14 @@ const dailyDoseOverlay = createDailyDoseOverlay({
       timesSeen: (prev.timesSeen || 0) + 1,
       lastReviewedAt: new Date().toISOString(),
     };
-    state.streak.reviewedToday = (state.streak.reviewedToday || 0) + 1;
-    state.streak.lastActiveDate = getTodayKey();
+    bumpStreak(1, 'vocab');
     persistState();
+    renderHeaderStats();
   },
   onAnalyzeImpulse: async (text, opts) => {
     const res = await grammarTrackerController.analyzeAndTrack(text, opts);
+    bumpStreak(1, 'grammar');
+    persistState();
     learnerProfileController.refresh?.();
     renderAll();
     return res;
@@ -6249,11 +6273,12 @@ function renderAll() {
     renderManager();
   } else if (ui.activeTab === 'reader') {
     bookReaderController.render(document.getElementById('reader-stage'));
+  } else if (ui.rootMode === 'grammar') {
+    grammarDashboard.render(document.getElementById('grammar-dashboard-stage'));
   } else if (ui.activeTab === 'loop') {
     examAutopilotUi.render(document.getElementById('exam-autopilot-stage'));
     dailyLoopController.render(document.getElementById('loop-stage'));
     vocabCalendarController.render(document.getElementById('vocab-calendar-stage'));
-    grammarDashboard.render(document.getElementById('grammar-dashboard-stage'));
   } else if (ui.activeTab === 'podcast') {
     vocabPodcastController.render(document.getElementById('podcast-stage'));
   } else if (ui.activeTab === 'abitur') {
@@ -6266,8 +6291,58 @@ function renderAll() {
 }
 
 function wireStaticEvents() {
+  // Grundseiten-Schieberegler oben rechts (Vokabeln | Grammatik)
+  const rootSliderEl = document.getElementById('root-mode-slider');
+  if (rootSliderEl && !rootModeSlider) {
+    rootModeSlider = createSegmentedSlider({
+      container: rootSliderEl,
+      ariaLabel: 'Grundseite wechseln',
+      compact: true,
+      value: ui.rootMode || 'vocab',
+      tone: ui.rootMode === 'grammar' ? 'grammar' : 'vocab',
+      options: [
+        { id: 'vocab', label: 'Vokabeln', tone: 'vocab' },
+        { id: 'grammar', label: 'Grammatik', tone: 'grammar' },
+      ],
+      onChange: (nextRoot) => {
+        ui.rootMode = nextRoot === 'grammar' ? 'grammar' : 'vocab';
+        renderAll();
+      },
+    });
+  }
+
+  // Baugleicher Schieberegler unten in der Grammatik-Grundseite
+  const grammarSliderEl = document.getElementById('grammar-bottom-slider');
+  if (grammarSliderEl && !grammarBottomSlider) {
+    grammarBottomSlider = createSegmentedSlider({
+      container: grammarSliderEl,
+      ariaLabel: 'Grammatik-Bereiche',
+      value: ui.grammarSection || 'overview',
+      tone: 'grammar',
+      options: [
+        { id: 'overview', label: 'Baustellen', tone: 'grammar' },
+        { id: 'quickcheck', label: '2-Min.-Check', tone: 'grammar' },
+        { id: 'vault', label: 'Error Vault', tone: 'grammar' },
+        { id: 'chapters', label: 'Kapitel', tone: 'grammar' },
+      ],
+      onChange: (section) => {
+        ui.rootMode = 'grammar';
+        ui.grammarSection = section;
+        if (section === 'quickcheck') {
+          grammarDashboard?.setView('chapters');
+          renderAll();
+          grammarChaptersUi.startDiagnostic('all');
+        } else {
+          grammarDashboard?.setView(section);
+          renderAll();
+        }
+      },
+    });
+  }
+
   // Navigation Tabs (5 fixed HIG main tabs + sub-segments + brand/streak shortcuts)
   document.getElementById('brand-btn').addEventListener('click', () => {
+    ui.rootMode = 'vocab';
     switchToTab('today');
   });
   document.getElementById('streak-chip')?.addEventListener('click', openStatsModal);
@@ -7330,6 +7405,123 @@ function wireStaticEvents() {
     }
   });
 
+  // JSON-Editor: Suche, Schnell-Sprung & direkte Streak-Korrektur
+  let jsonSearchMatches = [];
+  let jsonSearchCursor = -1;
+
+  const scrollAndSelectJsonRange = (ta, start, end, { keepInputFocus = false } = {}) => {
+    if (!ta) return;
+    const textBefore = ta.value.slice(0, start);
+    const lineIndex = textBefore.split('\n').length - 1;
+    const lineHeight = parseFloat(window.getComputedStyle(ta).lineHeight) || 20;
+    const targetTop = Math.max(0, lineIndex * lineHeight - ta.clientHeight * 0.35);
+    if (!keepInputFocus) {
+      ta.focus();
+    }
+    ta.setSelectionRange(start, end);
+    ta.scrollTop = targetTop;
+  };
+
+  const runJsonSearch = ({ advance = false, keepInputFocus = false } = {}) => {
+    const ta = document.getElementById('json-editor-textarea');
+    const input = document.getElementById('json-search-input');
+    const countEl = document.getElementById('json-search-count');
+    if (!ta || !input || !countEl) return;
+
+    const query = input.value.trim();
+    jsonSearchMatches = findJsonTextMatches(ta.value, query);
+    if (!query || jsonSearchMatches.length === 0) {
+      jsonSearchCursor = -1;
+      countEl.textContent = query ? '0 / 0' : '0 / 0';
+      return;
+    }
+
+    if (advance) {
+      jsonSearchCursor = (jsonSearchCursor + 1) % jsonSearchMatches.length;
+    } else {
+      jsonSearchCursor = 0;
+    }
+
+    const hit = jsonSearchMatches[jsonSearchCursor];
+    countEl.textContent = `${jsonSearchCursor + 1} / ${jsonSearchMatches.length}`;
+    scrollAndSelectJsonRange(ta, hit.start, hit.end, { keepInputFocus });
+  };
+
+  document.getElementById('json-search-input')?.addEventListener('input', () => {
+    runJsonSearch({ advance: false, keepInputFocus: true });
+  });
+  document.getElementById('json-search-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runJsonSearch({ advance: true, keepInputFocus: false });
+    }
+  });
+  document.getElementById('json-search-next-btn')?.addEventListener('click', () => {
+    runJsonSearch({ advance: true, keepInputFocus: false });
+  });
+
+  document.querySelectorAll('[data-json-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-json-jump') || '';
+      const ta = document.getElementById('json-editor-textarea');
+      const stEl = document.getElementById('json-status-msg');
+      const input = document.getElementById('json-search-input');
+      if (!ta || !key) return;
+      const keyNeedle = `"${key}"`;
+      const matches = findJsonTextMatches(ta.value, keyNeedle);
+      if (matches.length === 0) {
+        if (stEl) stEl.textContent = `Schlüssel „${key}“ nicht im aktuellen JSON gefunden`;
+        return;
+      }
+      if (input) input.value = keyNeedle;
+      jsonSearchMatches = matches;
+      jsonSearchCursor = 0;
+      const countEl = document.getElementById('json-search-count');
+      if (countEl) countEl.textContent = `1 / ${matches.length}`;
+      scrollAndSelectJsonRange(ta, matches[0].start, matches[0].end, { keepInputFocus: false });
+      if (stEl) stEl.textContent = `Zu „${key}“ gesprungen`;
+    });
+  });
+
+  document.getElementById('json-streak-save-btn')?.addEventListener('click', () => {
+    const streakInput = document.getElementById('json-streak-input');
+    const ta = document.getElementById('json-editor-textarea');
+    const stEl = document.getElementById('json-status-msg');
+    if (!streakInput) return;
+
+    const validCount = parseValidStreakCount(streakInput.value);
+    if (validCount === null) {
+      if (stEl) stEl.textContent = '✗ Bitte eine ganze Zahl ≥ 0 für den Streak eingeben';
+      streakInput.focus();
+      return;
+    }
+
+    const today = getTodayKey();
+    const prevStreak = state.streak || {};
+    state.streak = {
+      ...prevStreak,
+      count: validCount,
+      lastActiveDate: validCount > 0 ? prevStreak.lastActiveDate || today : null,
+      streakAwardedDate: validCount > 0 ? prevStreak.streakAwardedDate || today : null,
+      todayDate: today,
+    };
+    persistState();
+    renderAll();
+
+    if (ta) {
+      try {
+        const parsed = JSON.parse(ta.value);
+        parsed.streak = { ...state.streak };
+        ta.value = JSON.stringify(parsed, null, 2);
+      } catch {
+        // falls Textarea manuell bearbeitet wird, bleibt State trotzdem sauber gespeichert
+      }
+    }
+
+    if (stEl) stEl.textContent = `✓ Streak auf ${validCount} ${validCount === 1 ? 'Tag' : 'Tage'} gespeichert`;
+    showToast(`Streak auf ${validCount} ${validCount === 1 ? 'Tag' : 'Tage'} korrigiert`);
+  });
+
   // Folder Action Modal (Erstellen / Umbenennen / Verschieben)
   const closeFolderModal = () => folderActionModal?.classList.add('hidden');
   document.getElementById('close-folder-modal-btn')?.addEventListener('click', closeFolderModal);
@@ -7655,8 +7847,9 @@ function wireStaticEvents() {
       entitlementService.requestAccess('custom_app_icons', { variant: v }, {
         onAllowed: () => {
           applyWidgetAppearanceChange({ iconVariant: v });
-          const hasAndroidBridge =
-            typeof window !== 'undefined' && typeof window.AndroidWidget?.setAppIconVariant === 'function';
+          const iconBridge =
+            typeof window !== 'undefined' ? window.AndroidIconBridge || window.AndroidWidget : null;
+          const hasAndroidBridge = typeof iconBridge?.setAppIconVariant === 'function';
           showToast(
             hasAndroidBridge
               ? `App-Icon „${label}“ gewählt — tippe „App-Icon jetzt übernehmen“ oder verlasse die App`
@@ -7669,9 +7862,11 @@ function wireStaticEvents() {
   document.getElementById('apply-app-icon-now-btn')?.addEventListener('click', () => {
     const cfg = getWidgetAppearance();
     const label = entitlementService.getAppIconVariantMeta(cfg.iconVariant)?.label || `Variante ${cfg.iconVariant}`;
-    if (typeof window !== 'undefined' && typeof window.AndroidWidget?.applyAppIconNow === 'function') {
+    const iconBridge =
+      typeof window !== 'undefined' ? window.AndroidIconBridge || window.AndroidWidget : null;
+    if (typeof iconBridge?.applyAppIconNow === 'function') {
       try {
-        window.AndroidWidget.applyAppIconNow(cfg.iconVariant);
+        iconBridge.applyAppIconNow(cfg.iconVariant);
         showToast(`App-Icon „${label}“ wird jetzt übernommen…`);
       } catch {
         showToast(`App-Icon „${label}“ konnte nicht direkt angewendet werden`);

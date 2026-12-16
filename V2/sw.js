@@ -9,6 +9,8 @@ const APP_SHELL = [
   './fsrs-scheduler.js',
   './fsrs-optimizer.js',
   './fsrs-config.json',
+  './streak-service.js',
+  './segmented-slider.js',
   './sweet-spot.js',
   './folder-tree.js',
   './synonym-branches.js',

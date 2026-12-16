@@ -94,6 +94,7 @@ export function createGrammarDashboard({
   renderSubmissions,
   renderVault,
   renderChapters,
+  onViewChange,
 }) {
   let activeView = 'overview'; // 'overview' | 'vault' | 'chapters'
   let lastStageEl = null;
@@ -109,6 +110,7 @@ export function createGrammarDashboard({
           : 'overview';
     if (activeView === normalized) return;
     activeView = normalized;
+    if (typeof onViewChange === 'function') onViewChange(activeView);
     if (lastStageEl) render(lastStageEl);
   }
 

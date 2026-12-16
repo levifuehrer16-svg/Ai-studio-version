@@ -6,12 +6,12 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Vocabeln" />
+    <meta name="apple-mobile-web-app-title" content="Index OS" />
     <meta name="theme-color" content="#FAF9F6" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)" />
-    <title>Vocabeln — Ruhiger Sprachtrainer</title>
+    <title>Index OS — Ruhiger Sprachtrainer</title>
     <meta name="description" content="Ruhiger Sprachtrainer für Englisch, Französisch &amp; interaktives Buchlesen (V2.4)" />
-    <meta property="og:title" content="Vocabeln" />
+    <meta property="og:title" content="Index OS" />
     <meta property="og:description" content="Ruhiger Sprachtrainer für Englisch, Französisch &amp; interaktives Buchlesen (V2.4)" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
@@ -30,7 +30,7 @@
             <svg class="lg-svg" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
           </span>
           <span class="brand-text">
-            <strong>Vocabeln</strong>
+            <strong class="brand-title-index">INDEX</strong><span class="brand-title-os">OS</span>
           </span>
         </button>
 
@@ -94,11 +94,14 @@
           >
             <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
           </button>
+
+          <div id="root-mode-slider" class="root-mode-slider-mount"></div>
         </div>
       </div>
     </header>
 
     <main class="container">
+      <div id="root-view-vocab" class="root-view">
       <div class="fs-top-bar" id="learning-fs-topbar" aria-label="Vollbild-Steuerung">
         <div class="fs-grab-handle" id="fs-grab-handle" aria-hidden="true"></div>
         <div class="fs-title-row">
@@ -571,7 +574,6 @@
         <div id="exam-autopilot-stage" style="margin-bottom:1.25rem;"></div>
         <div id="loop-stage"></div>
         <div id="vocab-calendar-stage" style="margin-top:1.25rem;"></div>
-        <div id="grammar-dashboard-stage" style="margin-top:1.25rem;"></div>
       </section>
 
       <!-- ==================== TAB 8: TTS VOKABEL-PODCAST STUDIO ==================== -->
@@ -597,6 +599,15 @@
           <kbd>?</kbd> Hilfe
         </button>
       </footer>
+      </div>
+
+      <!-- ==================== GRUNDSEITE 2: GRAMMATIK ==================== -->
+      <section id="root-view-grammar" class="root-view grammar-root-view hidden" aria-label="Grammatik">
+        <div id="grammar-dashboard-stage"></div>
+        <nav class="grammar-bottom-nav" id="grammar-bottom-nav" aria-label="Grammatik-Navigation">
+          <div id="grammar-bottom-slider"></div>
+        </nav>
+      </section>
     </main>
 
     <!-- ==================== MODAL: TASTENKÜRZEL-HILFE ==================== -->
@@ -1656,6 +1667,40 @@
               <button type="button" class="btn btn-secondary btn-sm" id="json-download-btn">Als JSON speichern</button>
             </div>
             <span class="muted" id="json-status-msg" style="font-size:0.78rem;font-weight:700;">Bereit</span>
+          </div>
+          <div class="json-editor-tools">
+            <div class="json-search-row">
+              <input
+                type="search"
+                id="json-search-input"
+                class="json-search-input"
+                placeholder="Im JSON suchen…"
+                aria-label="Im JSON suchen"
+                autocomplete="off"
+              />
+              <span class="json-search-count" id="json-search-count" aria-live="polite">0 / 0</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="json-search-next-btn">Weiter</button>
+            </div>
+            <div class="json-tools-bottom">
+              <div class="json-jump-chips" role="group" aria-label="Schnell-Sprung zu JSON-Schlüsseln">
+                <button type="button" class="json-jump-chip" data-json-jump="streak">Streak</button>
+                <button type="button" class="json-jump-chip" data-json-jump="learnerProfile">Profil</button>
+                <button type="button" class="json-jump-chip" data-json-jump="grammar">Grammatik</button>
+                <button type="button" class="json-jump-chip" data-json-jump="settings">Einstellungen</button>
+              </div>
+              <div class="json-streak-fix">
+                <label for="json-streak-input" class="json-streak-label">Streak korrigieren:</label>
+                <input
+                  type="number"
+                  id="json-streak-input"
+                  class="json-streak-input"
+                  min="0"
+                  step="1"
+                  inputmode="numeric"
+                />
+                <button type="button" class="btn btn-secondary btn-sm" id="json-streak-save-btn">Streak speichern</button>
+              </div>
+            </div>
           </div>
           <textarea id="json-editor-textarea" class="json-editor-textarea" spellcheck="false" rows="18"></textarea>
         </div>

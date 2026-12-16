@@ -75,7 +75,9 @@ public class StreakWidgetProvider extends AppWidgetProvider {
 
         int streak = Math.max(0, prefs.getInt(KEY_STREAK_COUNT, 0));
         Calendar now = Calendar.getInstance();
-        String todayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.getTime());
+        Calendar logicalNow = (Calendar) now.clone();
+        logicalNow.add(Calendar.HOUR_OF_DAY, -3);
+        String todayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(logicalNow.getTime());
         String securedDate = prefs.getString(KEY_STREAK_SECURED_DATE, "");
         boolean isSecuredToday = todayKey.equals(securedDate)
                 || (securedDate.isEmpty() && prefs.getBoolean(KEY_STREAK_SECURED, false));
