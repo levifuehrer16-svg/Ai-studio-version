@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Index OS</string>
-    <string name="widget_description">Liquid-Glass Widget mit Tagesliste, Fortschritt zum 20er-Ziel sowie Direktstart für Lernen, Wiederholen und Podcast.</string>
-    <string name="streak_widget_name">Index OS Streak</string>
-    <string name="streak_widget_description">Liquid-Glass Streak-Widget mit Statuspunkt (Gesichert) und Abend-FOMO-Countdown ab 18:00 Uhr.</string>
+    <string name="app_name">Vocabeln</string>
+    <string name="widget_name_4x2">Vocabeln Liste (4×2)</string>
+    <string name="widget_description">Scrollbare Problem- und Tageswörter im Liquid-Glass- oder Material-You-Design.</string>
+    <string name="large_widget_name">Vocabeln Dashboard (4×3)</string>
+    <string name="large_widget_description">Großes Liquid-Glass- und Material-You-Widget mit scrollbarer Wortliste und Schnellstart für Lernen, Wiederholen und Podcast.</string>
+    <string name="word_deck_widget_name">Vocabeln Wort-Deck (2×2)</string>
+    <string name="word_deck_widget_description">2×2 Wort-Deck mit Liquid Glass &amp; Material You: 1× Tippen für nächstes Wort, Doppeltipp für vorheriges Wort.</string>
+    <string name="streak_widget_name">Vocabeln Streak (1×1)</string>
+    <string name="streak_widget_description">1×1 Streak-Widget im Liquid-Glass- und Material-You-Design mit Abend-Countdown ab 18:00 Uhr.</string>
 </resources>

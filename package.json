@@ -4,8 +4,8 @@
   "version": "2.4.0",
   "type": "module",
   "scripts": {
-    "dev": "HOST=0.0.0.0 PORT=5173 node V2/server.mjs",
-    "start": "HOST=0.0.0.0 PORT=5173 node V2/server.mjs",
+    "dev": "HOST=0.0.0.0 PORT=3000 node V2/server.mjs",
+    "start": "HOST=0.0.0.0 PORT=3000 node V2/server.mjs",
     "build": "node --check V2/server.mjs && node --check V2/server-gemini.mjs && node --check V2/server-storage.mjs && node --check V2/server-deck-engine.mjs && node --test V2/tests/*.test.js",
     "test": "node --test V2/tests/*.test.js",
     "lint": "bash -c 'for f in V2/*.js V2/*.mjs V2/languages/*.js V2/packs/*.js V2/importers/*.js; do node --check \"$f\" || exit 1; done'"

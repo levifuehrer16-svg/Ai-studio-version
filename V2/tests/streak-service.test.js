@@ -12,6 +12,8 @@ import {
   STREAK_MAX_BUFFER_DAYS,
   findJsonTextMatches,
   parseValidStreakCount,
+  computeLongestStreakRun,
+  buildStreakCalendarSnapshot,
 } from '../streak-service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -120,4 +122,79 @@ test('parseValidStreakCount akzeptiert nur ganze Zahlen >= 0', () => {
   assert.equal(parseValidStreakCount('abc'), null);
   assert.equal(parseValidStreakCount(''), null);
 });
+
+test('computeLongestStreakRun berechnet längste aufeinanderfolgende Tages-Serie über Lücken hinweg', () => {
+  assert.equal(computeLongestStreakRun([]), 0);
+  assert.equal(computeLongestStreakRun(['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-15', '2026-11-16']), 3);
+  assert.equal(
+    computeLongestStreakRun([
+      '2026-11-04',
+      '2026-11-05',
+      '2026-12-01',
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+    ]),
+    4
+  );
+});
+
+test('buildStreakCalendarSnapshot kombiniert echte Streak-, Kalender- und FSRS-Daten für Lernserie-Vollseite', () => {
+  const vocabList = [
+    { id: 'w1', word: 'resilient' },
+    { id: 'w2', word: 'nuance' },
+    { id: 'w3', word: 'coherent' },
+  ];
+  const tsDec18 = new Date(2026, 11, 18, 14, 0, 0).getTime();
+
+  const snap = buildStreakCalendarSnapshot({
+    todayKey: '2026-12-19',
+    streak: {
+      count: 3,
+      longestStreak: 9,
+      lastActiveDate: '2026-12-18',
+      streakAwardedDate: '2026-12-18',
+      activeDates: ['2026-12-16', '2026-12-17', '2026-12-18'],
+    },
+    calendarLog: {
+      '2026-12-17': [{ word: 'nuance' }],
+    },
+    progress: {
+      w1: { lastReviewed: tsDec18, nextDueAt: '2026-12-21' },
+      w3: { nextDueAt: '2026-12-21' },
+    },
+    vocabList,
+    todayPlannedWords: ['coherent', 'nuance'],
+  });
+
+  assert.equal(snap.streakDays, 3);
+  assert.equal(snap.longestStreak, 9);
+  assert.equal(snap.completedToday, false);
+  assert.equal(snap.countDoneInMonth(2026, 11), 3);
+  assert.ok(snap.doneDates.has('2026-12-16'));
+  assert.ok(snap.doneDates.has('2026-12-17'));
+  assert.ok(snap.doneDates.has('2026-12-18'));
+  assert.equal(snap.doneDates.has('2026-12-19'), false);
+
+  const d17 = snap.getDayDetail('2026-12-17');
+  assert.equal(d17.statusLabel, 'Erledigt');
+  assert.deepEqual(d17.words, ['nuance']);
+
+  const d18 = snap.getDayDetail('2026-12-18');
+  assert.equal(d18.statusLabel, 'Erledigt');
+  assert.deepEqual(d18.words, ['resilient']);
+
+  const dToday = snap.getDayDetail('2026-12-19');
+  assert.equal(dToday.statusLabel, 'Heute noch offen');
+  assert.deepEqual(dToday.words, ['coherent', 'nuance']);
+
+  const dFuture = snap.getDayDetail('2026-12-21');
+  assert.equal(dFuture.statusLabel, 'Geplant');
+  assert.deepEqual(dFuture.words, ['resilient', 'coherent']);
+
+  const dPause = snap.getDayDetail('2026-12-10');
+  assert.equal(dPause.statusLabel, 'Pause');
+  assert.deepEqual(dPause.words, []);
+});
+
 

@@ -20,6 +20,7 @@ import {
   inferSourceKind,
   deriveErrorPersistence,
 } from './grammar-tracker.js';
+import { hasDedicatedCompassForRule } from './grammar-compass.js';
 
 const PERSISTENCE_LABELS = Object.freeze({
   long_term: 'Langzeitfehler',
@@ -55,6 +56,7 @@ export function createGrammarVaultUi({
   getRules,
   onStartQuickCheck,
   onOpenRuleChapter,
+  onOpenCompass,
   onTracked,
   showToast,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
@@ -356,6 +358,13 @@ export function createGrammarVaultUi({
           chBtn.type = 'button';
           chBtn.addEventListener('click', () => onOpenRuleChapter(row.rule.id));
           actions.appendChild(chBtn);
+        }
+
+        if (typeof onOpenCompass === 'function' && hasDedicatedCompassForRule(row.rule.id)) {
+          const cmpBtn = el('button', 'gc-btn-ghost gv-mini-btn', 'Kompass →');
+          cmpBtn.type = 'button';
+          cmpBtn.addEventListener('click', () => onOpenCompass(row.rule.id));
+          actions.appendChild(cmpBtn);
         }
 
         item.appendChild(actions);

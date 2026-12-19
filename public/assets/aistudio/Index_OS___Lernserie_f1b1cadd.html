@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Index OS — Lernserie</title>
+
+  <style>
+    /* ==================== QUIET SCHOLAR / E-INK TOKENS ==================== */
+    :root {
+      --bg-paper: #FAF8F4;
+      --bg-sidebar: #F5F2EB;
+      --bg-hover: #ECE8DF;
+      --ink: #1F1F1D;
+      --muted: #6E6C66;
+      --faint: #B9B5AC;
+      --hairline: #E8E4DC;
+      --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --sidebar-w: 260px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow-x: hidden;
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* ==================== APP SHELL ==================== */
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+      min-height: 100dvh;
+      width: 100%;
+      background-color: var(--bg-paper);
+    }
+
+    /* ==================== LINKE SEITENLEISTE (DURCHGEHEND BIS GANZ UNTEN) ==================== */
+    .sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background-color: var(--bg-sidebar);
+      border-right: 1px solid var(--hairline);
+      padding: 32px 18px 24px;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+      min-height: 100vh;
+      overflow-y: auto;
+      z-index: 40;
+    }
+
+    .sidebar-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 0 10px 26px;
+    }
+
+    /* Logo: INDEX leicht nach rechts geneigt (kein echtes italic), OS gerade darunter */
+    .brand-lockup {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      line-height: 1;
+      user-select: none;
+    }
+
+    .brand-index {
+      display: inline-block;
+      font-family: var(--font-serif);
+      font-size: 21px;
+      font-weight: 400;
+      font-style: normal;
+      letter-spacing: 0.14em;
+      color: var(--ink);
+      transform: skewX(-6deg);
+      transform-origin: left bottom;
+    }
+
+    .brand-os {
+      display: block;
+      font-family: var(--font-sans);
+      font-size: 9.5px;
+      font-weight: 500;
+      font-style: normal;
+      letter-spacing: 0.28em;
+      color: var(--muted);
+      margin-top: 6px;
+      padding-left: 1px;
+    }
+
+    .mobile-close-btn {
+      display: none;
+      width: 32px;
+      height: 32px;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .mobile-close-btn:hover {
+      background-color: var(--bg-hover);
+      color: var(--ink);
+    }
+
+    /* Dezenter Segment-Umschalter */
+    .segment-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background-color: #EAE6DD;
+      border-radius: 8px;
+      padding: 3px;
+      margin: 0 4px 26px;
+      gap: 2px;
+    }
+
+    .segment-btn {
+      border: none;
+      background: transparent;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--muted);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .segment-btn.is-active {
+      background-color: var(--ink);
+      color: var(--bg-paper);
+    }
+
+    /* Navigation */
+    .nav-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      font-size: 13.5px;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .nav-btn:hover {
+      background-color: var(--bg-hover);
+      color: var(--ink);
+    }
+
+    .nav-btn-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .nav-icon {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.6;
+      flex-shrink: 0;
+    }
+
+    .nav-counter {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Aktiver Eintrag: Lernserie (sanft abgesetzt, ohne Rahmen & ohne Punkte) */
+    .streak-nav-wrap {
+      margin-top: 22px;
+    }
+
+    .streak-nav-btn {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: none;
+      background-color: var(--bg-hover);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .streak-nav-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .streak-nav-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Unten angedockt im exakt selben Hintergrundton */
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      background-color: var(--bg-sidebar);
+    }
+
+    /* ==================== MOBILER HEADER & BACKDROP ==================== */
+    .mobile-header {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: 54px;
+      padding: 0 18px;
+      background-color: rgba(250, 248, 244, 0.96);
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mobile-menu-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: none;
+      background: transparent;
+      font-size: 13.5px;
+      color: var(--ink);
+      padding: 6px 4px;
+      cursor: pointer;
+    }
+
+    .mobile-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      background-color: rgba(31, 31, 29, 0.16);
+    }
+
+    .mobile-backdrop.is-open {
+      display: block;
+    }
+
+    /* ==================== HAUPTBEREICH (OFFEN, AUSGEWOGEN, OHNE LINIEN/PUNKTE) ==================== */
+    .main-area {
+      flex: 1;
+      min-width: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Dezenter HTML-Download oben rechts in der Ecke */
+    .corner-download {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      border: none;
+      background: transparent;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 6px 8px;
+      border-radius: 6px;
+      transition: color 140ms ease, background-color 140ms ease;
+      z-index: 10;
+    }
+
+    .corner-download:hover {
+      color: var(--ink);
+      background-color: var(--bg-sidebar);
+    }
+
+    /* Mittig zentrierter, schmaler Lesebereich mit großzügigem Abstand nach oben */
+    .reading-column {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: clamp(48px, 8vh, 92px) 28px 88px;
+    }
+
+    /* Hero-Bereich */
+    .hero-block {
+      margin-bottom: 48px;
+    }
+
+    .hero-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+
+    .hero-count {
+      font-family: var(--font-serif);
+      font-size: 46px;
+      font-weight: 400;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .toggle-pill {
+      border: 1px solid var(--ink);
+      background-color: var(--ink);
+      color: var(--bg-paper);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+    }
+
+    .toggle-pill:hover {
+      opacity: 0.88;
+    }
+
+    .toggle-pill.is-done {
+      background-color: transparent;
+      color: var(--ink);
+      border-color: #D2CEC4;
+    }
+
+    /* Ruhige Statuszeile ohne Punkte-Salat */
+    .meta-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 24px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .meta-line strong {
+      font-weight: 500;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==================== MONATSKALENDER (EINZIGER KALENDER) ==================== */
+    .calendar-block {
+      margin-bottom: 46px;
+    }
+
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+
+    .cal-title {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--ink);
+    }
+
+    .cal-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .cal-nav-btn {
+      width: 32px;
+      height: 32px;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 140ms ease, opacity 140ms ease;
+    }
+
+    .cal-nav-btn:hover:not(:disabled) {
+      background-color: var(--bg-sidebar);
+    }
+
+    .cal-nav-btn:disabled {
+      opacity: 0.25;
+      cursor: default;
+    }
+
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      margin-bottom: 10px;
+    }
+
+    .cal-weekday {
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 4px 0;
+    }
+
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      row-gap: 10px;
+    }
+
+    .cal-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+    }
+
+    .cal-day {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      font-size: 13.5px;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    /* Erledigter Tag: ruhiger, weicher Tinten-Kreis */
+    .cal-day.is-done {
+      background-color: var(--ink);
+      color: var(--bg-paper);
+      font-weight: 500;
+    }
+
+    /* Heute noch offen: feiner, klarer Kreis-Rahmen */
+    .cal-day.is-today-open {
+      border-color: var(--ink);
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    /* Vergangener Tag ohne Aktivität: schlichte Zahl in gedämpftem Grau */
+    .cal-day.is-inactive {
+      color: var(--muted);
+    }
+
+    .cal-day.is-inactive:hover {
+      background-color: var(--bg-sidebar);
+      color: var(--ink);
+    }
+
+    /* Zukünftiger Tag: noch leiser */
+    .cal-day.is-future {
+      color: var(--faint);
+    }
+
+    .cal-day.is-future:hover {
+      background-color: var(--bg-sidebar);
+    }
+
+    /* Ausgewählter Tag: dezenter Unterstrich (kein Punkt, kein schwerer Kasten) */
+    .cal-day.is-selected::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 14px;
+      height: 1.5px;
+      border-radius: 2px;
+      background-color: var(--ink);
+    }
+
+    /* ==================== TAGES-DETAILBEREICH (REDAKTIONELL, OHNE KASTEN) ==================== */
+    .detail-block {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .detail-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    .detail-date {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 400;
+      color: var(--ink);
+    }
+
+    .detail-status {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .detail-status.is-done {
+      color: var(--ink);
+    }
+
+    .detail-note {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .detail-words {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      margin-top: 4px;
+      list-style: none;
+    }
+
+    .detail-words li {
+      font-family: var(--font-serif);
+      font-size: 15.5px;
+      color: var(--ink);
+    }
+
+    /* Dezenter Toast (kein alert()) */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 70;
+      background-color: var(--ink);
+      color: var(--bg-paper);
+      font-size: 12.5px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+    }
+
+    /* ==================== RESPONSIVE (MOBIL: 100dvh DRAWER IN DURCHGEHENDER FARBE) ==================== */
+    @media (max-width: 820px) {
+      .app-shell {
+        flex-direction: column;
+      }
+
+      .mobile-header {
+        display: flex;
+      }
+
+      .sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        height: 100dvh;
+        min-height: 100vh;
+        overflow-y: auto;
+        background-color: var(--bg-sidebar);
+        transform: translateX(-100%);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .sidebar.is-open {
+        transform: translateX(0);
+      }
+
+      .mobile-close-btn {
+        display: inline-flex;
+      }
+
+      .corner-download {
+        position: static;
+        align-self: flex-end;
+        margin: 8px 18px 0 0;
+      }
+
+      .reading-column {
+        padding: clamp(28px, 5vh, 48px) 20px 72px;
+      }
+
+      .hero-count {
+        font-size: 38px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- ==================== MOBILER HEADER ==================== -->
+    <header class="mobile-header">
+      <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Menü öffnen">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+        <span>Menü</span>
+      </button>
+
+      <div class="brand-lockup" aria-label="Index OS">
+        <span class="brand-index" style="font-size: 16px;">INDEX</span>
+        <span class="brand-os" style="font-size: 8.5px; margin-top: 4px;">OS</span>
+      </div>
+
+      <div style="width: 56px;"></div>
+    </header>
+
+    <div id="mobileBackdrop" class="mobile-backdrop" aria-hidden="true"></div>
+
+    <!-- ==================== LINKE SEITENLEISTE ==================== -->
+    <aside id="sidebar" class="sidebar" aria-label="Seitenleiste">
+      <div class="sidebar-top">
+        <div class="brand-lockup" aria-label="Index OS">
+          <span class="brand-index">INDEX</span>
+          <span class="brand-os">OS</span>
+        </div>
+        <button id="mobileCloseBtn" class="mobile-close-btn" type="button" aria-label="Menü schließen">&times;</button>
+      </div>
+
+      <div class="segment-switch" role="tablist" aria-label="Bereich">
+        <button type="button" class="segment-btn is-active" data-mode="Vokabeln" role="tab" aria-selected="true">Vokabeln</button>
+        <button type="button" class="segment-btn" data-mode="Grammatik" role="tab" aria-selected="false">Grammatik</button>
+      </div>
+
+      <nav aria-label="Hauptnavigation">
+        <ul class="nav-list">
+          <li>
+            <button type="button" class="nav-btn" data-nav="Heute">
+              <span class="nav-btn-left">
+                <svg class="nav-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M8 2v4M16 2v4M3 10h18" /></svg>
+                <span>Heute</span>
+              </span>
+              <span id="navTodayCount" class="nav-counter">28</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="Lernen">
+              <span class="nav-btn-left">
+                <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
+                <span>Lernen</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="Reader">
+              <span class="nav-btn-left">
+                <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" /></svg>
+                <span>Reader</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="Podcast">
+              <span class="nav-btn-left">
+                <svg class="nav-icon" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6" /><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" /></svg>
+                <span>Podcast</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="Abitur">
+              <span class="nav-btn-left">
+                <svg class="nav-icon" viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z" /><path d="M6 12v5c3 2 9 2 12 0v-5" /></svg>
+                <span>Abitur</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      <!-- Aktiver Eintrag: Lernserie -->
+      <div class="streak-nav-wrap">
+        <button type="button" class="streak-nav-btn" aria-current="page">
+          <span class="streak-nav-title">Lernserie</span>
+          <span id="sidebarStreakSub" class="streak-nav-sub">3 Tage, heute noch offen</span>
+        </button>
+      </div>
+
+      <!-- Unten angedockt im selben Hintergrundton -->
+      <div class="sidebar-footer">
+        <button type="button" class="nav-btn" data-nav="Fokus">
+          <span class="nav-btn-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2.5" /></svg>
+            <span>Fokus</span>
+          </span>
+        </button>
+        <button type="button" class="nav-btn" data-nav="Einstellungen">
+          <span class="nav-btn-left">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+            <span>Einstellungen</span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== HAUPTBEREICH ==================== -->
+    <main class="main-area">
+      <button id="downloadBtn" type="button" class="corner-download">HTML herunterladen</button>
+
+      <div class="reading-column">
+        <!-- Hero -->
+        <section class="hero-block" aria-label="Aktuelle Lernserie">
+          <div class="hero-row">
+            <h1 id="heroCount" class="hero-count">3 Tage</h1>
+            <button id="toggleTodayBtn" type="button" class="toggle-pill">Heute abschließen</button>
+          </div>
+          <div class="meta-line">
+            <span>Längste Serie <strong>9 Tage</strong></span>
+            <span><strong id="metaDecCount">11 Tage</strong> im Dezember</span>
+          </div>
+        </section>
+
+        <!-- Einziger Kalender: Monatsansicht -->
+        <section class="calendar-block" aria-label="Monatskalender">
+          <div class="cal-header">
+            <h2 id="calTitle" class="cal-title">Dezember 2026</h2>
+            <div class="cal-nav">
+              <button id="prevMonthBtn" type="button" class="cal-nav-btn" aria-label="Vorheriger Monat">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+              <button id="nextMonthBtn" type="button" class="cal-nav-btn" aria-label="Nächster Monat">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="cal-weekdays" aria-hidden="true">
+            <div class="cal-weekday">Mo</div>
+            <div class="cal-weekday">Di</div>
+            <div class="cal-weekday">Mi</div>
+            <div class="cal-weekday">Do</div>
+            <div class="cal-weekday">Fr</div>
+            <div class="cal-weekday">Sa</div>
+            <div class="cal-weekday">So</div>
+          </div>
+
+          <div id="calGrid" class="cal-grid"></div>
+        </section>
+
+        <!-- Tages-Detailbereich (rahmenlos & redaktionell) -->
+        <section id="dayDetail" class="detail-block" aria-live="polite"></section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status">Gespeichert</div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ==================== 1. DATUM & BEISPIELDATEN ====================
+      const TODAY_KEY = '2026-12-19'; // Samstag, 19. Dezember 2026
+
+      const MONTHS = [
+        { year: 2026, month: 10, label: 'November 2026', fullMonth: 'November' },
+        { year: 2026, month: 11, label: 'Dezember 2026', fullMonth: 'Dezember' },
+        { year: 2027, month: 0,  label: 'Januar 2027',   fullMonth: 'Januar' }
+      ];
+
+      const WEEKDAYS_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+      const LOGS = {
+        // November 2026 (inkl. 9-Tage-Serie vom 11. bis 19. Nov)
+        '2026-11-04': { words: ['la démarche', 'souligner', 'pertinent', 'aboutir', 'l’élan'] },
+        '2026-11-05': { words: ['constater', 'l’écart', 'aborder', 'durable', 'l’essor'] },
+        '2026-11-11': { words: ['le bilan', 'envisager', 'subtil', 'le défi', 'parvenir'] },
+        '2026-11-12': { words: ['la portée', 'atténuer', 'cohérent', 'susciter', 'le seuil'] },
+        '2026-11-13': { words: ['l’essor', 'approfondir', 'lucide', 'le repère', 'veiller'] },
+        '2026-11-14': { words: ['la nuance', 'concilier', 'tangible', 'le parcours', 'forger'] },
+        '2026-11-15': { words: ['l’issue', 'éclairer', 'sobre', 'le maintien', 'dégager'] },
+        '2026-11-16': { words: ['le levier', 'affiner', 'rigoureux', 'l’ancrage', 'étayer'] },
+        '2026-11-17': { words: ['la trame', 'renforcer', 'mesuré', 'le constat', 'ébaucher'] },
+        '2026-11-18': { words: ['l’entente', 'dissiper', 'fécond', 'le tournant', 's’atteler'] },
+        '2026-11-19': { words: ['le souffle', 'préciser', 'discret', 'l’équilibre', 'mûrir'] },
+        '2026-11-26': { words: ['la retenue', 'cerner', 'limpide', 'le propos', 'relayer'] },
+
+        // Dezember 2026 (11 aktive Tage vor Heute, inkl. 3-Tage-Serie 16., 17., 18. Dez)
+        '2026-12-02': { words: ['le regard', 'esquisser', 'attentif', 'la clarté', 's’appuyer'] },
+        '2026-12-03': { words: ['l’amorce', 'déceler', 'juste', 'le fil', 'trancher'] },
+        '2026-12-04': { words: ['la mesure', 'soutenir', 'calme', 'l’écho', 'retenir'] },
+        '2026-12-07': { words: ['le cadre', 'observer', 'net', 'la trace', 'revenir'] },
+        '2026-12-08': { words: ['l’usage', 'discerner', 'sobre', 'le sens', 'porter'] },
+        '2026-12-09': { words: ['la pause', 'recueillir', 'doux', 'le rythme', 'suivre'] },
+        '2026-12-12': { words: ['le trait', 'examiner', 'fin', 'la suite', 'poser'] },
+        '2026-12-13': { words: ['l’indice', 'relier', 'clair', 'le fond', 'garder'] },
+        '2026-12-16': { words: ['la veille', 'aborder', 'ferme', 'le choix', 'tenir'] },
+        '2026-12-17': { words: ['le geste', 'peser', 'juste', 'la ligne', 'ouvrir'] },
+        '2026-12-18': { words: ['la portée', 'affiner', 'calme', 'le repère', 'suivre'] }
+      };
+
+      const TODAY_WORDS = ['l’enjeu', 'apaiser', 'le recul', 'nuancer', 's’épanouir'];
+
+      // Zustand
+      let todayDone = false;
+      let monthIdx = 1; // Dezember 2026
+      let selectedKey = TODAY_KEY;
+
+      // DOM
+      const sidebarEl = document.getElementById('sidebar');
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const mobileCloseBtn = document.getElementById('mobileCloseBtn');
+      const mobileBackdrop = document.getElementById('mobileBackdrop');
+      const navTodayCountEl = document.getElementById('navTodayCount');
+      const sidebarStreakSubEl = document.getElementById('sidebarStreakSub');
+
+      const heroCountEl = document.getElementById('heroCount');
+      const toggleTodayBtn = document.getElementById('toggleTodayBtn');
+      const metaDecCountEl = document.getElementById('metaDecCount');
+      const downloadBtn = document.getElementById('downloadBtn');
+
+      const calTitleEl = document.getElementById('calTitle');
+      const prevMonthBtn = document.getElementById('prevMonthBtn');
+      const nextMonthBtn = document.getElementById('nextMonthBtn');
+      const calGridEl = document.getElementById('calGrid');
+      const dayDetailEl = document.getElementById('dayDetail');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+
+      // ==================== 2. HILFSFUNKTIONEN ====================
+      function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+      }
+
+      function makeKey(year, monthZero, day) {
+        return year + '-' + pad2(monthZero + 1) + '-' + pad2(day);
+      }
+
+      function parseKey(key) {
+        const parts = key.split('-').map(Number);
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      }
+
+      function isDone(key) {
+        if (key === TODAY_KEY) return todayDone;
+        return Boolean(LOGS[key]);
+      }
+
+      function isFuture(key) {
+        return key > TODAY_KEY;
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('is-visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 2000);
+      }
+
+      // ==================== 3. RENDER ====================
+      function renderHeroAndSidebar() {
+        const streak = todayDone ? 4 : 3;
+        const decDays = todayDone ? 12 : 11;
+
+        heroCountEl.textContent = streak + ' Tage';
+        metaDecCountEl.textContent = decDays + ' Tage';
+
+        if (todayDone) {
+          toggleTodayBtn.textContent = 'Heute erledigt';
+          toggleTodayBtn.classList.add('is-done');
+          sidebarStreakSubEl.textContent = streak + ' Tage, heute erledigt';
+          navTodayCountEl.textContent = '0';
+        } else {
+          toggleTodayBtn.textContent = 'Heute abschließen';
+          toggleTodayBtn.classList.remove('is-done');
+          sidebarStreakSubEl.textContent = streak + ' Tage, heute noch offen';
+          navTodayCountEl.textContent = '28';
+        }
+      }
+
+      function renderCalendar() {
+        const cfg = MONTHS[monthIdx];
+        calTitleEl.textContent = cfg.label;
+        prevMonthBtn.disabled = monthIdx === 0;
+        nextMonthBtn.disabled = monthIdx === MONTHS.length - 1;
+
+        const firstDay = new Date(cfg.year, cfg.month, 1);
+        const daysInMonth = new Date(cfg.year, cfg.month + 1, 0).getDate();
+        const leadingBlanks = (firstDay.getDay() + 6) % 7; // Mo = 0
+
+        let html = '';
+        for (let i = 0; i < leadingBlanks; i++) {
+          html += '<div class="cal-cell" aria-hidden="true"></div>';
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const key = makeKey(cfg.year, cfg.month, day);
+          const done = isDone(key);
+          const isToday = key === TODAY_KEY;
+          const future = isFuture(key);
+          const selected = key === selectedKey;
+
+          const classes = ['cal-day'];
+          if (done) classes.push('is-done');
+          else if (isToday) classes.push('is-today-open');
+          else if (future) classes.push('is-future');
+          else classes.push('is-inactive');
+
+          if (selected) classes.push('is-selected');
+
+          html +=
+            '<div class="cal-cell">' +
+              '<button type="button" class="' + classes.join(' ') + '" data-date="' + key + '">' + day + '</button>' +
+            '</div>';
+        }
+
+        calGridEl.innerHTML = html;
+
+        calGridEl.querySelectorAll('.cal-day').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedKey = btn.dataset.date;
+            renderCalendar();
+            renderDayDetail();
+          });
+        });
+      }
+
+      function renderDayDetail() {
+        const d = parseKey(selectedKey);
+        const weekday = WEEKDAYS_LONG[d.getDay()];
+        const mObj = MONTHS.find((m) => m.year === d.getFullYear() && m.month === d.getMonth());
+        const mName = mObj ? mObj.fullMonth : '';
+        const dateHeading = weekday + ', ' + d.getDate() + '. ' + mName;
+
+        if (selectedKey === TODAY_KEY) {
+          const statusText = todayDone ? 'Erledigt' : 'Heute noch offen';
+          const noteText = todayDone
+            ? '5 neue Wörter abgeschlossen'
+            : '5 neue Wörter für heute vorgesehen';
+
+          dayDetailEl.innerHTML =
+            '<div class="detail-head">' +
+              '<div class="detail-date">' + dateHeading + '</div>' +
+              '<div class="detail-status' + (todayDone ? ' is-done' : '') + '">' + statusText + '</div>' +
+            '</div>' +
+            '<p class="detail-note">' + noteText + '</p>' +
+            '<ul class="detail-words">' +
+              TODAY_WORDS.map((w) => '<li>' + w + '</li>').join('') +
+            '</ul>';
+          return;
+        }
+
+        if (isFuture(selectedKey)) {
+          dayDetailEl.innerHTML =
+            '<div class="detail-head">' +
+              '<div class="detail-date">' + dateHeading + '</div>' +
+              '<div class="detail-status">Geplant</div>' +
+            '</div>' +
+            '<p class="detail-note">Wiederholungen werden automatisch für diesen Tag bereitgestellt.</p>';
+          return;
+        }
+
+        const entry = LOGS[selectedKey];
+        if (entry) {
+          dayDetailEl.innerHTML =
+            '<div class="detail-head">' +
+              '<div class="detail-date">' + dateHeading + '</div>' +
+              '<div class="detail-status is-done">Erledigt</div>' +
+            '</div>' +
+            '<p class="detail-note">' + entry.words.length + ' neue Wörter gelernt</p>' +
+            '<ul class="detail-words">' +
+              entry.words.map((w) => '<li>' + w + '</li>').join('') +
+            '</ul>';
+        } else {
+          dayDetailEl.innerHTML =
+            '<div class="detail-head">' +
+              '<div class="detail-date">' + dateHeading + '</div>' +
+              '<div class="detail-status">Pause</div>' +
+            '</div>' +
+            '<p class="detail-note">Keine Lernsitzung an diesem Tag.</p>';
+        }
+      }
+
+      function renderAll() {
+        renderHeroAndSidebar();
+        renderCalendar();
+        renderDayDetail();
+      }
+
+      // ==================== 4. EVENTS ====================
+      toggleTodayBtn.addEventListener('click', () => {
+        todayDone = !todayDone;
+        selectedKey = TODAY_KEY;
+        monthIdx = 1;
+        renderAll();
+      });
+
+      prevMonthBtn.addEventListener('click', () => {
+        if (monthIdx > 0) {
+          monthIdx--;
+          renderCalendar();
+        }
+      });
+
+      nextMonthBtn.addEventListener('click', () => {
+        if (monthIdx < MONTHS.length - 1) {
+          monthIdx++;
+          renderCalendar();
+        }
+      });
+
+      document.querySelectorAll('.segment-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.segment-btn').forEach((b) => {
+            b.classList.remove('is-active');
+            b.setAttribute('aria-selected', 'false');
+          });
+          btn.classList.add('is-active');
+          btn.setAttribute('aria-selected', 'true');
+          showToast('Bereich: ' + btn.dataset.mode);
+        });
+      });
+
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeMobileSidebar();
+          showToast(btn.dataset.nav);
+        });
+      });
+
+      function openMobileSidebar() {
+        sidebarEl.classList.add('is-open');
+        mobileBackdrop.classList.add('is-open');
+      }
+
+      function closeMobileSidebar() {
+        sidebarEl.classList.remove('is-open');
+        mobileBackdrop.classList.remove('is-open');
+      }
+
+      mobileMenuBtn.addEventListener('click', openMobileSidebar);
+      mobileCloseBtn.addEventListener('click', closeMobileSidebar);
+      mobileBackdrop.addEventListener('click', closeMobileSidebar);
+
+      downloadBtn.addEventListener('click', () => {
+        try {
+          const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'index-os-streak.html';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('index-os-streak.html heruntergeladen');
+        } catch (_) {
+          showToast('Download in dieser Vorschau nicht möglich');
+        }
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

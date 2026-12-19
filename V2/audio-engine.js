@@ -431,6 +431,37 @@ export function pickBestNaturalBrowserVoice(lang = 'de-DE') {
   return best;
 }
 
+function waitForBrowserVoices(timeoutMs = 550) {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      resolve([]);
+      return;
+    }
+    const initial = window.speechSynthesis.getVoices?.() || [];
+    if (initial.length > 0) {
+      resolve(initial);
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', done);
+      } catch {
+        // ignore
+      }
+      resolve(window.speechSynthesis.getVoices?.() || []);
+    };
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', done);
+    } catch {
+      // ignore
+    }
+    setTimeout(done, timeoutMs);
+  });
+}
+
 function speakLocalNativeOrNatural(text, { lang = 'de-DE', rate = 1.0 }) {
   return new Promise((resolve) => {
     // 1. Native Android APK Neural TTS
@@ -464,36 +495,74 @@ function speakLocalNativeOrNatural(text, { lang = 'de-DE', rate = 1.0 }) {
       }
     }
 
-    // 2. Browser Natural Voice (Conrad/Katja Online Natural for de-DE, Libby/Denise Natural for EN/FR)
+    // 2. Browser Natural Voice (stabilisiert gegen Chromium cancel-Race, GC & 15s-Pause-Bug)
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
-        u.rate = Math.max(0.65, Math.min(1.5, Number(rate) || 1.0));
-        const chosen = pickBestNaturalBrowserVoice(lang);
-        if (chosen) {
-          u.voice = chosen;
-          u.lang = chosen.lang || lang;
+      waitForBrowserVoices(500).then(() => {
+        try {
+          const synth = window.speechSynthesis;
+          const hadPending = Boolean(synth.speaking || synth.pending);
+          if (hadPending) {
+            synth.cancel();
+          }
+          const startSpeak = () => {
+            try {
+              const u = new SpeechSynthesisUtterance(text);
+              u.lang = lang;
+              u.rate = Math.max(0.65, Math.min(1.5, Number(rate) || 1.0));
+              const chosen = pickBestNaturalBrowserVoice(lang);
+              if (chosen) {
+                u.voice = chosen;
+                u.lang = chosen.lang || lang;
+              }
+              let done = false;
+              let keepAliveTimer = null;
+              let guardTimer = null;
+              const finish = () => {
+                if (done) return;
+                done = true;
+                if (keepAliveTimer) clearInterval(keepAliveTimer);
+                if (guardTimer) clearTimeout(guardTimer);
+                if (window.__indexOsActiveUtterance === u) {
+                  window.__indexOsActiveUtterance = null;
+                }
+                const shortName = chosen ? chosen.name.replace(/Microsoft\s+/i, '').trim() : lang;
+                resolve({ provider: `Browser-Stimme (${shortName})` });
+              };
+              u.onend = finish;
+              u.onerror = finish;
+              window.__indexOsActiveUtterance = u;
+              keepAliveTimer = setInterval(() => {
+                try {
+                  if (synth.paused) synth.resume();
+                } catch {
+                  // ignore
+                }
+              }, 4500);
+              const estimatedMs = Math.max(5000, Math.min(45000, Math.round((text.length * 145) / Math.max(0.65, Number(rate) || 1.0))));
+              guardTimer = setTimeout(finish, estimatedMs);
+              synth.speak(u);
+              try {
+                if (synth.paused) synth.resume();
+              } catch {
+                // ignore
+              }
+            } catch {
+              resolve({ provider: 'Stille Wiedergabe' });
+            }
+          };
+          if (hadPending) {
+            setTimeout(startSpeak, 65);
+          } else {
+            startSpeak();
+          }
+        } catch {
+          setTimeout(() => resolve({ provider: 'Stille Wiedergabe' }), 1200);
         }
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          const shortName = chosen ? chosen.name.replace(/Microsoft\s+/i, '').trim() : lang;
-          resolve({ provider: `Natural Browser-TTS (${shortName})` });
-        };
-        u.onend = finish;
-        u.onerror = finish;
-        setTimeout(finish, Math.max(4500, text.length * 130));
-        window.speechSynthesis.speak(u);
-        return;
-      } catch {
-        // ignore
-      }
+      });
+      return;
     }
 
-    setTimeout(() => resolve({ provider: 'Silent Fallback' }), 1500);
+    setTimeout(() => resolve({ provider: 'Stille Wiedergabe' }), 1200);
   });
 }
 
@@ -710,9 +779,13 @@ export async function speakSegmentWithCascade(
   const trace = [];
   const cloudRes = await resolveCloudAudioBlob(clean, { lang, rate, voiceMeta, settings, trace });
   if (cloudRes?.blob) {
-    await saveCachedAudio({ cacheKey, lessonId, blockId, voice: voiceMeta.id, lang, provider: cloudRes.provider, blob: cloudRes.blob });
-    await playBlob(cloudRes.blob, rate);
-    return { provider: cloudRes.provider, fromCache: false, usedCloud: true, fallbackReason: '', cacheKey, trace };
+    try {
+      await saveCachedAudio({ cacheKey, lessonId, blockId, voice: voiceMeta.id, lang, provider: cloudRes.provider, blob: cloudRes.blob });
+      await playBlob(cloudRes.blob, rate);
+      return { provider: cloudRes.provider, fromCache: false, usedCloud: true, fallbackReason: '', cacheKey, trace };
+    } catch (err) {
+      trace.push(`Audio-Wiedergabe Fallback: ${err?.message || 'Blockiert'}`);
+    }
   }
 
   // 5. Free Android Neural TTS / Natural Browser Voice (Conrad/Katja Online Natural)

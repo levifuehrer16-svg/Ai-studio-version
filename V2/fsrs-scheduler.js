@@ -188,6 +188,25 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
     return retention;
   }
 
+  const scopeMinRet = config.scope_retention?.min ?? 0.8;
+  const scopeMaxRet = config.scope_retention?.max ?? 0.96;
+  const defaultPassiveRet = config.scope_retention?.passive ?? 0.85;
+  const defaultActiveRet = config.scope_retention?.active ?? 0.92;
+
+  function validateScopeRetention(retention) {
+    const num = Number(retention);
+    if (!Number.isFinite(num)) return defaultPassiveRet;
+    return Math.max(scopeMinRet, Math.min(scopeMaxRet, Number(num.toFixed(2))));
+  }
+
+  function getScopeRetention(vocabScope = 'passive', scopeConfig = null) {
+    const isActive = vocabScope === 'active';
+    const raw = isActive
+      ? (scopeConfig?.active ?? defaultActiveRet)
+      : (scopeConfig?.passive ?? defaultPassiveRet);
+    return validateScopeRetention(raw);
+  }
+
   function getDeckRetention(deckId = 'default', overrideRetention = null) {
     if (overrideRetention !== null && overrideRetention !== undefined) {
       return validateDesiredRetention(overrideRetention);
@@ -197,8 +216,10 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
     return validateDesiredRetention(ret);
   }
 
-  function buildFsrsInstance(retention, schedulerOptions = {}) {
-    const validRetention = validateDesiredRetention(retention);
+  function buildFsrsInstance(retention, schedulerOptions = {}, { allowScopeBounds = false } = {}) {
+    const validRetention = allowScopeBounds
+      ? validateScopeRetention(retention)
+      : validateDesiredRetention(retention);
     const shortTermFlag =
       schedulerOptions.enable_short_term !== undefined
         ? Boolean(schedulerOptions.enable_short_term)
@@ -311,14 +332,23 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
       duration_ms = 0,
       deck_id = undefined,
       desired_retention = undefined,
+      vocab_scope = undefined,
+      scopeRetention = undefined,
       schedulerOptions = {},
     } = {}
   ) {
     const nowUtc = toUtcDate(now);
     const rating = resolveRating(ratingInput);
     const activeDeckId = deck_id ?? card?.deck_id ?? 'default';
-    const retention = getDeckRetention(activeDeckId, desired_retention);
-    const scheduler = buildFsrsInstance(retention, schedulerOptions);
+    const useScopeRetention =
+      desired_retention === undefined &&
+      (vocab_scope === 'passive' || vocab_scope === 'active');
+    const retention = useScopeRetention
+      ? getScopeRetention(vocab_scope, scopeRetention)
+      : getDeckRetention(activeDeckId, desired_retention);
+    const scheduler = buildFsrsInstance(retention, schedulerOptions, {
+      allowScopeBounds: useScopeRetention,
+    });
 
     const prevCardNormalized = card
       ? {
@@ -346,6 +376,7 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
       scheduled_days: nextCard.scheduled_days,
       deck_id: activeDeckId,
       desired_retention: retention,
+      vocab_scope: useScopeRetention ? vocab_scope : undefined,
       word_type: nextCard.word_type,
       leech: nextCard.leech,
     };
@@ -359,13 +390,22 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
       now = new Date(),
       deck_id = undefined,
       desired_retention = undefined,
+      vocab_scope = undefined,
+      scopeRetention = undefined,
       schedulerOptions = {},
     } = {}
   ) {
     const nowUtc = toUtcDate(now);
     const activeDeckId = deck_id ?? card?.deck_id ?? 'default';
-    const retention = getDeckRetention(activeDeckId, desired_retention);
-    const scheduler = buildFsrsInstance(retention, schedulerOptions);
+    const useScopeRetention =
+      desired_retention === undefined &&
+      (vocab_scope === 'passive' || vocab_scope === 'active');
+    const retention = useScopeRetention
+      ? getScopeRetention(vocab_scope, scopeRetention)
+      : getDeckRetention(activeDeckId, desired_retention);
+    const scheduler = buildFsrsInstance(retention, schedulerOptions, {
+      allowScopeBounds: useScopeRetention,
+    });
 
     const prevCardNormalized = card
       ? {
@@ -451,7 +491,9 @@ export function createSchedulerService(customConfig = null, initialCustomWeights
     previewCard,
     getRetrievability,
     getDeckRetention,
+    getScopeRetention,
     validateDesiredRetention,
+    validateScopeRetention,
     getLibraryInfo,
     getActiveWeightsInfo,
     setCustomWeights,

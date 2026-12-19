@@ -308,23 +308,24 @@ export function renderRecursiveFolderTree({
 
   const renderWordRowHtml = (w, extraFolderPath = '') => {
     const st = progress[w.id]?.status || 'new';
-    const stLabel = st === 'mastered' ? 'Gekonnt' : st === 'learning' ? 'Am Lernen' : 'Neu';
+    const stGlyph = st === 'mastered' ? '✓' : st === 'learning' ? '◐' : '○';
+    const stLabel = st === 'mastered' ? 'Gemeistert' : st === 'learning' ? 'Am Lernen' : 'Neu';
     return `
-      <div class="ft-word-row" draggable="true" data-drag-word="${escapeHtml(w.id)}">
+      <div class="ft-word-row ft-word-editorial" draggable="true" data-drag-word="${escapeHtml(w.id)}">
         <div class="ft-word-main">
           <span class="ft-drag-grip" title="In einen anderen Ordner ziehen">⋮⋮</span>
-          <span class="badge-level ${escapeHtml(w.level)}">${escapeHtml(w.level)}</span>
-          <strong>${escapeHtml(w.word)}</strong>
-          <span class="muted">— ${escapeHtml(w.translation)}</span>
-          ${extraFolderPath ? `<span class="ft-word-path muted">· ${escapeHtml(extraFolderPath)}</span>` : ''}
+          <span class="vocab-status-glyph is-${st}" title="${stLabel}" aria-label="${stLabel}">${stGlyph}</span>
+          <strong class="ft-word-term">${escapeHtml(w.word)}</strong>
+          <span class="ft-word-trans">${escapeHtml(w.translation)}</span>
+          ${w.level ? `<span class="ft-word-lvl">${escapeHtml(w.level)}</span>` : ''}
+          ${extraFolderPath ? `<span class="ft-word-path muted">/ ${escapeHtml(extraFolderPath)}</span>` : ''}
           ${renderCrossMiniBadgeHtml(w.word, w.language || 'en', { compact: true })}
-          <span class="status-pill ${st}">${stLabel}</span>
         </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-secondary btn-sm ft-speak-btn" data-word="${escapeHtml(
+        <div class="ft-word-actions">
+          <button type="button" class="vocab-ghost-icon ft-speak-btn" data-word="${escapeHtml(
             w.word
-          )}" data-lang="${escapeHtml(w.language || 'en')}" title="Vorlesen">${FT_SVG.audio}</button>
-          <button type="button" class="btn btn-secondary btn-sm ft-edit-word-btn" data-id="${escapeHtml(
+          )}" data-lang="${escapeHtml(w.language || 'en')}" title="Vorlesen" aria-label="Vorlesen">${FT_SVG.audio}</button>
+          <button type="button" class="ft-ghost-edit ft-edit-word-btn" data-id="${escapeHtml(
             w.id
           )}" title="Bearbeiten">Bearbeiten</button>
         </div>
@@ -635,26 +636,21 @@ export function renderRecursiveFolderTree({
     container.innerHTML = `
       <div class="ft-expanded-bar">
         <button type="button" class="btn btn-secondary btn-sm ft-toggle-oxford-btn" data-toggle-oxford="0">
-          ${FT_SVG.back} Zur kompakten Datei-Ansicht
+          ${FT_SVG.back} Kompakte Dateien
         </button>
-        <span class="muted ft-expanded-hint">Oxford 5000 · alle ${fmtNum(oxfordSubFolders.length)} Themen-Unterordner</span>
+        <span class="muted ft-expanded-hint">Oxford 5000 · ${fmtNum(oxfordSubFolders.length)} Themen</span>
       </div>
-      <div class="ft-breadcrumbs" aria-label="Aktiver Ordnerpfad">
-        ${
-          parentCrumb
-            ? `<button type="button" class="ft-crumb-btn" data-crumb-folder="${escapeHtml(parentCrumb.id)}" title="Eine Ebene hoch">${FT_SVG.back} Zurück</button><span class="ft-crumb-sep">·</span>`
-            : ''
-        }
+      <nav class="ft-breadcrumbs ft-breadcrumbs-editorial" aria-label="Aktiver Ordnerpfad">
         ${trail
           .map(
             (f, idx) =>
-              `${idx > 0 ? '<span class="ft-crumb-sep">›</span>' : ''}
+              `${idx > 0 ? '<span class="ft-crumb-sep" aria-hidden="true">/</span>' : ''}
                <button type="button" class="ft-crumb-btn ${idx === trail.length - 1 ? 'current' : ''}" data-crumb-folder="${escapeHtml(
                 f.id
               )}">${escapeHtml(f.name)}</button>`
           )
           .join('')}
-      </div>
+      </nav>
       <div class="ft-tree-root">
         ${displayNodes.map((r) => renderNode(r, 0)).join('')}
       </div>

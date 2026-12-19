@@ -26,8 +26,18 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const storageAdapter = createFileStorageAdapter();
-const PORT = Number(process.env.PORT) || 5173;
-const HOST = process.env.HOST || '0.0.0.0';
+function readCliFlag(flagName) {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === flagName && args[i + 1]) return args[i + 1];
+    if (arg.startsWith(`${flagName}=`)) return arg.slice(flagName.length + 1);
+  }
+  return '';
+}
+
+const PORT = Number(readCliFlag('--port')) || Number(process.env.PORT) || 5173;
+const HOST = readCliFlag('--host') || process.env.HOST || '0.0.0.0';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

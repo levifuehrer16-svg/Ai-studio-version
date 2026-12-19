@@ -4,6 +4,12 @@
     "min": 0.88,
     "max": 0.92
   },
+  "scope_retention": {
+    "passive": 0.85,
+    "active": 0.92,
+    "min": 0.8,
+    "max": 0.96
+  },
   "decks": {
     "default": {
       "label": "Standard-Deck",

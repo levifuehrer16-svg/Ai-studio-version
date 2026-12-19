@@ -9,6 +9,7 @@
 import { FRENCH_ABITUR_SEED_CARDS } from './french-abitur-data.js';
 import { renderCrossMiniBadgeHtml, hydrateCrossTranslations } from './cross-translate.js';
 import { defaultSchedulerService } from './fsrs-scheduler.js';
+import { appendFsrsReviewLog } from './fsrs-review-log.js';
 import { getWordSynonymsList, explainSynonymNuancesWithAi } from './synonym-branches.js';
 import { renderClickableExampleHtml, installExampleWordPopover } from './example-translator.js';
 import {
@@ -18,6 +19,29 @@ import {
   resolveTtsLocale,
   getDirectionLabels,
 } from './languages/registry.js';
+import {
+  MAX_RETRIEVAL_SEC,
+  clampRetrievalSec,
+  calcMedianSec,
+  loadTempoSamples,
+  recordTempoSample,
+  suggestFsrsRating,
+  evaluatePassiveActiveTransition,
+  getWordScaleClass,
+  formatTempoDisplay,
+} from './retrieval-tempo.js';
+import {
+  resolveScaffoldStage,
+  buildLetterScaffold,
+  evaluateTipRatingPolicy,
+  isOutcomeLockedByTips,
+  evaluateOverloadGuard,
+  computeGentleReturnOrder,
+  needsProblemWordReanchor,
+  buildOfflineReanchorSentence,
+} from './retrieval-scaffolding.js';
+import { triggerHaptic } from './haptics-service.js';
+import { normalizeTipShortcut, matchesTipShortcut } from './keyboard-compat.js';
 
 export const DAILY_LOOP_STORAGE_KEY = 'oxford5000_daily_loop_v1';
 
@@ -32,6 +56,7 @@ const SVG = {
   x: '<svg class="lg-svg xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   expand: '<svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
   dots: '<svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+  chevronDown: '<svg class="lg-svg xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
 };
 
 function getTodayKey() {
@@ -86,17 +111,107 @@ export function createDailyLoopController({
   showToast,
   getUnifiedStreak,
   getWidgetDailyWords,
+  onSyncWidgetPayload,
   onCardReviewed,
   onStateChanged,
+  onAiCompleteVocab,
 }) {
   let store = loadStore();
   let revealAnswer = false;
   let direction = 'target_to_de';
+  let manualDirectionOverride = false;
   let hostEl = null;
   let lastAutoSpokenId = null;
   let moreMenuOpen = false;
+  let extrasExpanded = false;
+  let scaffoldTipSteps = 0;
+  let scaffoldSyllableUsed = false;
+  let currentTipRatingPolicy = evaluateTipRatingPolicy();
   let synAiOpenForId = null;
   let synAiLoadingForId = null;
+  let activeTimerCardId = null;
+  let cardShownAtMs = 0;
+  let frozenElapsedSec = null;
+  let ignoreTempoForCard = false;
+  let tempoTickInterval = null;
+  let isAnimatingAnswer = false;
+  let pendingEnterAnimation = false;
+
+  function getScopeRetentionConfig() {
+    const s = getSettings?.() || {};
+    const passive = Number(s.fsrsPassiveRetention);
+    const active = Number(s.fsrsActiveRetention);
+    return {
+      passive: Number.isFinite(passive) ? Math.max(0.8, Math.min(0.95, passive)) : 0.85,
+      active: Number.isFinite(active) ? Math.max(0.82, Math.min(0.96, active)) : 0.92,
+    };
+  }
+
+  function shouldSkipCardMotion() {
+    if (typeof document === 'undefined') return true;
+    if (document.documentElement?.getAttribute('data-theme') === 'eink') return true;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return true;
+    }
+    return false;
+  }
+
+  function animateAndAnswer(outcome) {
+    if (isAnimatingAnswer) return;
+    if (isOutcomeLockedByTips(outcome, currentTipRatingPolicy)) {
+      showToast?.(currentTipRatingPolicy.capNotice || 'Mit Tipp ist „Einfach“ gesperrt');
+      return;
+    }
+    if (!hostEl || shouldSkipCardMotion()) {
+      answerCurrentCard(outcome);
+      return;
+    }
+    const stageEl = hostEl.querySelector('#dl-active-card-stage');
+    const indicatorEl = hostEl.querySelector('#dl-swipe-indicator');
+    if (!stageEl) {
+      answerCurrentCard(outcome);
+      return;
+    }
+    const metaMap = {
+      again: { label: '↓ Nochmal', tone: 'is-again', fly: 'is-fly-again' },
+      hard: { label: '← Schwer', tone: 'is-hard', fly: 'is-fly-hard' },
+      good: { label: '→ Gut', tone: 'is-good', fly: 'is-fly-good' },
+      easy: { label: '↑ Einfach', tone: 'is-easy', fly: 'is-fly-easy' },
+    };
+    const meta = metaMap[outcome] || metaMap.good;
+    isAnimatingAnswer = true;
+    if (indicatorEl) {
+      indicatorEl.className = `dl-swipe-indicator is-visible is-ready ${meta.tone}`;
+      indicatorEl.textContent = meta.label;
+    }
+    stageEl.classList.remove('is-card-entering', 'is-fly-again', 'is-fly-hard', 'is-fly-good', 'is-fly-easy');
+    stageEl.classList.add(meta.fly);
+    setTimeout(() => {
+      isAnimatingAnswer = false;
+      pendingEnterAnimation = true;
+      answerCurrentCard(outcome);
+    }, 145);
+  }
+
+  function stopTempoTicker() {
+    if (tempoTickInterval) {
+      clearInterval(tempoTickInterval);
+      tempoTickInterval = null;
+    }
+  }
+
+  function getCurrentElapsedSec() {
+    if (frozenElapsedSec !== null) return frozenElapsedSec;
+    if (!cardShownAtMs) return 0;
+    const raw = (Date.now() - cardShownAtMs) / 1000;
+    return Math.min(MAX_RETRIEVAL_SEC, Math.max(0, Math.round(raw * 10) / 10));
+  }
+
+  function resolveEffectiveDirection(item) {
+    if (manualDirectionOverride) return direction;
+    const srs = item ? store.srsById[item.id] : null;
+    return srs?.retrievalMode === 'active' ? 'de_to_target' : 'target_to_de';
+  }
 
   function loadStore() {
     try {
@@ -326,14 +441,36 @@ export function createDailyLoopController({
     const validIds = new Set(optedIn.map((w) => w.id));
 
     if (store.session.dateKey !== today || forceRebuild) {
-      const due = [];
+      const dueEntries = [];
       const fresh = [];
       for (const item of optedIn) {
         const srs = store.srsById[item.id];
         if (!srs) fresh.push(item.id);
-        else if ((srs.dueAtMs || 0) <= now) due.push(item.id);
+        else if ((srs.dueAtMs || 0) <= now) {
+          dueEntries.push({ id: item.id, progress: { fsrs: srs.fsrs || null } });
+        }
       }
-      let picked = [...due, ...fresh].slice(0, store.dailyCap);
+      const settingsObj = getSettings?.() || {};
+      const minutesBudget = Number(settingsObj.dailyTimeBudgetMinutes || 0);
+      const guard = evaluateOverloadGuard({
+        dueCount: dueEntries.length,
+        dailyMinutesBudget: minutesBudget,
+        baseLightQuota: Math.max(0, store.dailyCap - dueEntries.length),
+        baseChallengingQuota: 0,
+        baseDailyGoal: store.dailyCap,
+      });
+      const gentle = computeGentleReturnOrder(dueEntries, {
+        getRetrievability: (card, dt) => defaultSchedulerService.getRetrievability(card, dt),
+        now: new Date(now),
+      });
+      const orderedDueIds = (gentle.isGentleReturn ? gentle.ordered : dueEntries).map((e) => e.id);
+      const allowedFresh = guard.brakeActive
+        ? []
+        : guard.throttled
+          ? fresh.slice(0, Math.max(1, Math.ceil(fresh.length / 2)))
+          : fresh;
+      const capLimit = minutesBudget > 0 ? guard.recommendedLimit : store.dailyCap;
+      let picked = [...orderedDueIds, ...allowedFresh].slice(0, capLimit);
       if (picked.length === 0 && optedIn.length > 0 && forceRebuild) {
         picked = [...optedIn]
           .sort((a, b) => (store.srsById[a.id]?.dueAtMs || 0) - (store.srsById[b.id]?.dueAtMs || 0))
@@ -348,6 +485,11 @@ export function createDailyLoopController({
         podcastDone: false,
         closed: false,
         closedAt: null,
+        guardBanner: gentle.isGentleReturn
+          ? gentle.calmHeadline
+          : guard.throttled
+            ? guard.message
+            : '',
       };
       revealAnswer = false;
       lastAutoSpokenId = null;
@@ -400,16 +542,29 @@ export function createDailyLoopController({
     const currentId = store.session.queueIds[0];
     if (!currentId) return;
 
+    const elapsedSec = clampRetrievalSec(getCurrentElapsedSec());
+    const wasIgnored = Boolean(ignoreTempoForCard);
+    stopTempoTicker();
+
     store.session.queueIds.shift();
     revealAnswer = false;
+    extrasExpanded = false;
     moreMenuOpen = false;
+    scaffoldTipSteps = 0;
+    scaffoldSyllableUsed = false;
+    currentTipRatingPolicy = evaluateTipRatingPolicy();
     lastAutoSpokenId = null;
+    activeTimerCardId = null;
+    cardShownAtMs = 0;
+    frozenElapsedSec = null;
+    ignoreTempoForCard = false;
 
     const prevSrs = store.srsById[currentId] || {
       intervalDays: 0,
       reps: 0,
       dueAtMs: 0,
       lapses: 0,
+      retrievalMode: 'passive',
       reviewLog: [],
     };
     const isAbiturCard = String(currentId).startsWith('fr_abi_') || String(currentId).startsWith('abi_');
@@ -430,16 +585,37 @@ export function createDailyLoopController({
         now: new Date(),
       });
 
+    const prevScope = prevSrs.retrievalMode === 'active' ? 'active' : 'passive';
     const { card: nextFsrsCard, log: fsrsLog } = defaultSchedulerService.reviewCard(
       prevFsrsCard,
       fsrsRating,
       {
         now: new Date(),
+        duration_ms: wasIgnored ? 0 : Math.round(elapsedSec * 1000),
         deck_id: deckId,
+        vocab_scope: prevScope,
+        scopeRetention: getScopeRetentionConfig(),
       }
     );
 
+    let medianSec = calcMedianSec(loadTempoSamples());
+    if (!wasIgnored) {
+      const tempoRes = recordTempoSample(elapsedSec);
+      medianSec = tempoRes.medianSec;
+    }
+
+    const transition = evaluatePassiveActiveTransition(prevSrs.retrievalMode || 'passive', {
+      rating: outcome,
+      stabilityDays: Number(nextFsrsCard.stability || 0),
+      reps: Number(nextFsrsCard.reps || 0),
+      intervalDays: Number(nextFsrsCard.scheduled_days || 0),
+      elapsedSec,
+      medianSec,
+      ignored: wasIgnored,
+    });
+
     if (outcome === 'again') {
+      triggerHaptic('warning');
       const insertPos = Math.min(2, store.session.queueIds.length);
       store.session.queueIds.splice(insertPos, 0, currentId);
       store.session.missedCounts[currentId] = (store.session.missedCounts[currentId] || 0) + 1;
@@ -447,24 +623,43 @@ export function createDailyLoopController({
         ...prevSrs,
         lapses: nextFsrsCard.lapses,
         lastOutcome: 'again',
+        retrievalMode: transition.nextScope,
+        lastRetrievalSec: wasIgnored ? null : elapsedSec,
         fsrs: nextFsrsCard,
         reviewLog: [...(prevSrs.reviewLog || []), fsrsLog].slice(-100),
       };
-      showToast?.('Kommt in dieser Runde gleich nochmal — bis es sitzt');
+      showToast?.(
+        transition.demoted
+          ? 'Kommt gleich nochmal — zurück auf Passiv-Abfrage gestellt'
+          : 'Kommt in dieser Runde gleich nochmal — bis es sitzt'
+      );
     } else {
+      triggerHaptic(outcome === 'hard' ? 'tap' : 'success');
       store.srsById[currentId] = {
         intervalDays: Math.max(1, nextFsrsCard.scheduled_days || 1),
         reps: nextFsrsCard.reps,
         dueAtMs: new Date(nextFsrsCard.due).getTime(),
         lapses: nextFsrsCard.lapses,
         lastOutcome: outcome,
+        retrievalMode: transition.nextScope,
+        lastRetrievalSec: wasIgnored ? null : elapsedSec,
         fsrs: nextFsrsCard,
         reviewLog: [...(prevSrs.reviewLog || []), fsrsLog].slice(-100),
       };
       if (!store.session.doneIds.includes(currentId)) {
         store.session.doneIds.push(currentId);
       }
+      if (transition.promoted) {
+        showToast?.('Stabil & schnell erkannt — Karte automatisch auf Aktiv (DE → Ziel) umgedreht');
+      }
     }
+
+    appendFsrsReviewLog({
+      ...fsrsLog,
+      cardId: currentId,
+      vocabScope: transition.nextScope,
+      source: 'loop',
+    }).catch(() => {});
 
     onCardReviewed?.();
     saveStore();
@@ -556,6 +751,9 @@ export function createDailyLoopController({
       } else if (typeof window.AndroidWidget.syncStreakState === 'function') {
         window.AndroidWidget.syncStreakState(streak, completedToday, remainingCards);
       }
+      if (typeof onSyncWidgetPayload === 'function') {
+        onSyncWidgetPayload();
+      }
     } catch {
       // ignore bridge errors
     }
@@ -615,6 +813,48 @@ export function createDailyLoopController({
       ? getDirectionLabels(currentItem.language, nativeLang, customLangs)
       : null;
 
+    if (currentItem) {
+      if (activeTimerCardId !== currentItem.id) {
+        activeTimerCardId = currentItem.id;
+        cardShownAtMs = Date.now();
+        frozenElapsedSec = null;
+        ignoreTempoForCard = false;
+        extrasExpanded = false;
+        scaffoldTipSteps = 0;
+        scaffoldSyllableUsed = false;
+      }
+    } else {
+      stopTempoTicker();
+      activeTimerCardId = null;
+      cardShownAtMs = 0;
+      frozenElapsedSec = null;
+      extrasExpanded = false;
+      scaffoldTipSteps = 0;
+    }
+
+    const effectiveDir = resolveEffectiveDirection(currentItem);
+    const curSrs = currentItem ? store.srsById[currentItem.id] || {} : {};
+    const isActiveRecall = curSrs.retrievalMode === 'active';
+    const medianSec = calcMedianSec(loadTempoSamples());
+    const liveElapsedSec = getCurrentElapsedSec();
+    const suggestedOutcome = revealAnswer
+      ? suggestFsrsRating(liveElapsedSec, medianSec, ignoreTempoForCard)
+      : null;
+    const promptText = currentItem
+      ? effectiveDir === 'target_to_de'
+        ? currentItem.word
+        : currentItem.translation
+      : '';
+    const promptScaleClass = getWordScaleClass(promptText);
+    const allPoolForCard = currentItem ? [...(getAllVocab?.() || []), ...(getFrenchVocab?.() || [])] : [];
+    const curSynData = currentItem ? getWordSynonymsList(currentItem, allPoolForCard) : { words: [], cachedAi: null };
+    const hasCardExtras = Boolean(
+      currentItem &&
+        (currentItem.example || currentItem.mnemonic || currentItem.ipa || curSynData.words.length > 0)
+    );
+    const isFocusActive =
+      typeof document !== 'undefined' && document.body.classList.contains('vocab-focus-mode');
+
     container.innerHTML = `
       <div class="dl-shell">
         <div class="manager-clean-head">
@@ -636,8 +876,8 @@ export function createDailyLoopController({
               <button type="button" class="glass-pill-btn" id="dl-open-wordlist-btn">
                 ${SVG.book} <span>Wortliste</span>
               </button>
-              <button type="button" class="glass-pill-btn" id="dl-fullscreen-btn" title="Vollbild-Lernmodus">
-                <span>Vollbild</span>
+              <button type="button" class="glass-pill-btn" id="dl-fullscreen-btn" title="Fokus-Modus: nur Vokabeln [F]">
+                <span>Fokus [F]</span>
               </button>
               <button type="button" class="glass-pill-btn" id="dl-start-podcast-btn" ${optedInItems.length === 0 ? 'disabled' : ''}>
                 ${SVG.podcast} <span>Podcast (${Math.max(totalSession, optedInItems.length)})</span>
@@ -649,10 +889,15 @@ export function createDailyLoopController({
             <div class="dl-progress-bar"><div class="dl-progress-fill" style="width:${pct}%"></div></div>
             <span class="muted" style="font-size:0.8rem;font-weight:700;">${pct}%</span>
           </div>
+          ${
+            store.session.guardBanner
+              ? `<div class="qs-guard-banner" id="dl-guard-banner">${escapeHtml(store.session.guardBanner)}</div>`
+              : ''
+          }
         </div>
 
         <button type="button" class="btn btn-secondary btn-sm exit-fullscreen-btn" id="dl-exit-fullscreen-btn">
-          Vollbild beenden
+          Fokus beenden
         </button>
 
         ${
@@ -671,210 +916,367 @@ export function createDailyLoopController({
         `
             : currentItem
               ? `
-          <div class="card panel dl-card-stage" style="position:relative;">
-            <div class="dl-card-meta">
-              <span class="lang-code-tag ${currentItem.language === 'fr' ? 'fr' : ''}">${escapeHtml(
-                curMeta.shortBadge
-              )}</span>
-              <span class="clean-word-meta">${escapeHtml(currentItem.level)}</span>
-              ${
-                (store.session.missedCounts[currentItem.id] || 0) > 0
-                  ? `<span class="clean-word-meta" style="color:#f59e0b;">Wiederholung</span>`
-                  : ''
-              }
-              <div style="margin-left:auto;display:flex;gap:0.4rem;align-items:center;">
-                <button type="button" class="icon-btn card-fs-toggle-btn" id="dl-card-fs-btn" title="Vollbild-Lernbox" aria-label="Vollbild umschalten">
-                  ${SVG.expand}
-                </button>
-                <button
-                  type="button"
-                  class="icon-btn card-more-menu-btn ${moreMenuOpen ? 'is-active' : ''}"
-                  id="dl-more-menu-btn"
-                  aria-label="Weitere Loop-Optionen"
-                  aria-expanded="${moreMenuOpen ? 'true' : 'false'}"
-                  title="Auto-TTS &amp; Lernrichtung"
-                >
-                  ${SVG.dots}
-                </button>
-              </div>
-            </div>
+          <div class="dl-focus-card-wrap">
+            <div class="card panel dl-card-stage dl-bento-hero ${pendingEnterAnimation && !shouldSkipCardMotion() ? 'is-card-entering' : ''}" id="dl-active-card-stage" style="position:relative;">
+              <div class="dl-swipe-indicator" id="dl-swipe-indicator" aria-hidden="true"></div>
 
-            <div class="card-more-popover ${moreMenuOpen ? '' : 'hidden'}" id="dl-more-menu-popover" role="dialog" aria-label="Loop-Optionen">
-              <div class="card-more-popover-head">
-                <strong>Loop-Optionen</strong>
-                <button type="button" class="icon-btn" id="dl-more-menu-close" aria-label="Menü schließen">✕</button>
-              </div>
-              <div class="btn-row" style="flex-wrap:wrap;gap:8px;align-items:center;">
-                <label class="glass-icon-btn" style="cursor:pointer;padding:0 0.65rem;" title="Wort automatisch vorlesen">
-                  <input type="checkbox" id="dl-autospeak-toggle" ${store.autoSpeak ? 'checked' : ''} style="margin:0;" />
-                  <span>Auto-TTS</span>
-                </label>
-                <button type="button" class="glass-icon-btn" id="dl-toggle-dir-btn" title="Richtung wechseln">
-                  ${SVG.swap} <span>${direction === 'target_to_de' ? 'Ziel → DE' : 'DE → Ziel'}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="dl-flashcard ${revealAnswer ? 'revealed' : ''}">
-              <div class="dl-prompt-label">${escapeHtml(
-                direction === 'target_to_de' ? curDirLabels.targetToNative : curDirLabels.nativeToTarget
-              )}</div>
-              <div class="dl-prompt-word" dir="${direction === 'target_to_de' ? curMeta.dir : 'ltr'}">
-                ${escapeHtml(direction === 'target_to_de' ? currentItem.word : currentItem.translation)}
-              </div>
-              ${
-                direction === 'target_to_de' && currentItem.reading
-                  ? `<div class="clean-word-meta" style="margin-top:0.25rem;">${escapeHtml(currentItem.reading)}</div>`
-                  : ''
-              }
-              ${
-                direction === 'target_to_de' && currentItem.ipa
-                  ? `<div class="clean-word-ipa" style="margin-top:0.35rem;">${escapeHtml(currentItem.ipa)}</div>`
-                  : ''
-              }
-
-              <div class="dl-tts-bar">
-                <button type="button" class="glass-pill-btn" id="dl-speak-btn" title="Wort normal vorlesen">
-                  ${SVG.audio} <span>Anhören</span>
-                </button>
-                <button type="button" class="glass-pill-btn" id="dl-speak-slow-btn" title="Langsam vorlesen (0.72x)">
-                  ${SVG.slow} <span>Langsam</span>
-                </button>
-              </div>
-
-              ${
-                revealAnswer
-                  ? `
-                <div class="dl-answer-box">
-                  <div class="dl-answer-grid">
-                    <div class="dl-answer-col-main">
-                      <div class="dl-answer-main" dir="${direction === 'target_to_de' ? 'ltr' : curMeta.dir}">${escapeHtml(
-                        direction === 'target_to_de' ? currentItem.translation : currentItem.word
-                      )}</div>
-                      ${renderCrossMiniBadgeHtml(currentItem.word, currentItem.language)}
-                      ${(() => {
-                        const allPool = [...(getAllVocab?.() || []), ...(getFrenchVocab?.() || [])];
-                        const synData = getWordSynonymsList(currentItem, allPool);
-                        const wordsHtml = synData.words.length
-                          ? synData.words
-                              .map(
-                                (sw) =>
-                                  `<button type="button" class="syn-word-chip" data-speak-synonym="${escapeHtml(sw)}" title="Anhören">${escapeHtml(sw)}</button>`
-                              )
-                              .join(', ')
-                          : '<span class="muted">über KI-Erklärung laden</span>';
-                        const showPanel = synAiOpenForId === currentItem.id;
-                        const aiExp = synData.cachedAi?.explanation || '';
-                        const isLoading = synAiLoadingForId === currentItem.id;
-                        return `
-                          <div class="syn-split-row">
-                            <div class="syn-split-left">
-                              <div class="syn-label">Synonyme:</div>
-                              <div class="syn-words-list">${wordsHtml}</div>
-                            </div>
-                            <button type="button" class="syn-wannwas-btn ${showPanel ? 'is-active' : ''}" id="dl-wannwas-btn" ${isLoading ? 'disabled' : ''}>
-                              <span class="syn-wannwas-title">${SVG.branch}<span>${isLoading ? 'Lädt…' : 'Wann was? (KI-Erklärung)'}</span></span>
-                              <small>Flash-Modell</small>
-                            </button>
-                          </div>
-                          ${
-                            showPanel && aiExp
-                              ? `<div class="syn-ai-result">${escapeHtml(aiExp).replace(/\n/g, '<br/>')}</div>`
-                              : ''
-                          }
-                        `;
-                      })()}
-                    </div>
-                    <div class="dl-answer-col-extra">
-                      ${
-                        currentItem.example
-                          ? `<p class="dl-answer-example" dir="${curMeta.dir}">„${renderClickableExampleHtml(
-                              currentItem.example,
-                              currentItem.word,
-                              currentItem.language || 'en'
-                            )}“</p>
-                             <div style="margin-top:0.35rem;">
-                               <button type="button" class="glass-pill-btn" id="dl-speak-example-btn">
-                                 ${SVG.audio} <span>Beispielsatz anhören</span>
-                               </button>
-                             </div>`
-                          : ''
-                      }
-                      ${
-                        currentItem.mnemonic
-                          ? `<p class="muted dl-answer-mnemonic" style="margin:0.4rem 0 0;font-size:0.84rem;">${escapeHtml(
-                              currentItem.mnemonic
-                            )}</p>`
-                          : ''
-                      }
-                    </div>
-                  </div>
+              <div class="dl-bento-head">
+                <div class="dl-bento-head-left">
+                  <span class="dl-bento-meta-text">${escapeHtml(curMeta.shortBadge)} · ${escapeHtml(currentItem.level)}${
+                    (store.session.missedCounts[currentItem.id] || 0) > 0 ? ' · Wiederholung' : ''
+                  }</span>
                 </div>
-              `
-                  : `
-                <button type="button" class="btn btn-primary" id="dl-reveal-btn" style="margin-top:1.1rem;">
-                  Lösung aufdecken
-                </button>
-              `
-              }
+                <div class="dl-bento-head-right">
+                  <span
+                    class="tempo-live-readout"
+                    id="dl-tempo-readout"
+                    title="${escapeHtml(formatTempoDisplay(liveElapsedSec, medianSec, ignoreTempoForCard))}"
+                  >${escapeHtml(
+                    ignoreTempoForCard
+                      ? 'ohne Zeit'
+                      : `${Math.min(20, Math.max(0, Number(liveElapsedSec) || 0)).toFixed(1)}s${liveElapsedSec >= 20 ? '+' : ''}`
+                  )}</span>
+                  <button
+                    type="button"
+                    class="dl-more-ghost-btn card-more-menu-btn ${moreMenuOpen ? 'is-active' : ''}"
+                    id="dl-more-menu-btn"
+                    aria-label="Weitere Loop-Optionen"
+                    aria-expanded="${moreMenuOpen ? 'true' : 'false'}"
+                    title="Optionen"
+                  >
+                    ${SVG.dots}
+                  </button>
+                </div>
+              </div>
+
+              <div class="card-more-popover ${moreMenuOpen ? '' : 'hidden'}" id="dl-more-menu-popover" role="dialog" aria-label="Loop-Optionen">
+                <div class="card-more-popover-head">
+                  <strong>Karten-Optionen</strong>
+                  <button type="button" class="icon-btn" id="dl-more-menu-close" aria-label="Menü schließen">✕</button>
+                </div>
+                <div class="dl-more-meta-line">
+                  <span>${isActiveRecall ? 'Aktiv · DE → Ziel' : 'Passiv · Ziel → DE'}</span>
+                  <span>·</span>
+                  <span>Median ${Number(medianSec || 2.1).toFixed(1)}s</span>
+                </div>
+                <div class="btn-row" style="flex-wrap:wrap;gap:8px;align-items:center;">
+                  <label class="glass-icon-btn" style="cursor:pointer;padding:0 0.65rem;" title="Wort automatisch vorlesen">
+                    <input type="checkbox" id="dl-autospeak-toggle" ${store.autoSpeak ? 'checked' : ''} style="margin:0;" />
+                    <span>Auto-TTS</span>
+                  </label>
+                  <button type="button" class="glass-icon-btn" id="dl-toggle-dir-btn" title="Richtung wechseln">
+                    ${SVG.swap} <span>${effectiveDir === 'target_to_de' ? 'Ziel → DE' : 'DE → Ziel'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="glass-icon-btn tempo-ignore-btn ${ignoreTempoForCard ? 'is-ignored' : ''}"
+                    id="dl-tempo-ignore-btn"
+                    title="Diese Karte ohne Zeitwertung bewerten"
+                  >
+                    ${ignoreTempoForCard ? 'Zeit aktivieren' : 'Zeit ignorieren'}
+                  </button>
+                  <button
+                    type="button"
+                    class="glass-icon-btn card-fs-toggle-btn"
+                    id="dl-card-fs-btn"
+                    title="Vollbild umschalten [F]"
+                  >
+                    ${SVG.expand}
+                    <span class="dl-fs-btn-label">${isFocusActive ? 'Übersicht' : 'Vollbild'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dl-flashcard ${revealAnswer ? 'revealed' : ''}" id="dl-flashcard-surface">
+                <div class="dl-prompt-label">${escapeHtml(
+                  effectiveDir === 'target_to_de' ? curDirLabels.targetToNative : curDirLabels.nativeToTarget
+                )}</div>
+                <div class="dl-prompt-word ${promptScaleClass}" dir="${effectiveDir === 'target_to_de' ? curMeta.dir : 'ltr'}">
+                  ${escapeHtml(promptText)}
+                </div>
+                ${
+                  effectiveDir === 'target_to_de' && currentItem.reading
+                    ? `<div class="clean-word-meta" style="margin-top:0.2rem;">${escapeHtml(currentItem.reading)}</div>`
+                    : ''
+                }
+
+                <div class="dl-tts-bar">
+                  <button type="button" class="ui-control dl-audio-btn" id="dl-speak-btn" title="Wort normal vorlesen">
+                    ${SVG.audio} <span>Anhören</span>
+                  </button>
+                  <button type="button" class="ui-control dl-audio-btn" id="dl-speak-slow-btn" title="Langsam vorlesen (0.72x)">
+                    ${SVG.slow} <span>Langsam</span>
+                  </button>
+                </div>
+
+                ${
+                  !revealAnswer && currentItem
+                    ? (() => {
+                        const sStage = resolveScaffoldStage(curSrs);
+                        const cueTarget = effectiveDir === 'de_to_target' ? currentItem.word : currentItem.translation;
+                        const showAutoScaffold = effectiveDir === 'de_to_target' || scaffoldTipSteps > 0;
+                        const sc = showAutoScaffold
+                          ? buildLetterScaffold(cueTarget, sStage, scaffoldTipSteps)
+                          : buildLetterScaffold(cueTarget, 'free', 0);
+                        const hasMoreLetters = sc.remainingHidden > 0;
+                        const tipSc = normalizeTipShortcut(settingsObj?.tipShortcutKey);
+                        const tipKbdHtml = !tipSc.disabled && tipSc.label
+                          ? ` <kbd class="dl-scaffold-kbd">${escapeHtml(tipSc.label)}</kbd>`
+                          : '';
+                        const wordsHtml =
+                          Array.isArray(sc.words) && sc.words.length > 0
+                            ? sc.words
+                                .map((w) => `<span class="dl-scaffold-word">${escapeHtml(w.display)}</span>`)
+                                .join('')
+                            : `<span class="dl-scaffold-word">${escapeHtml(sc.display)}</span>`;
+                        return `
+                          <div class="dl-scaffold-bar" id="dl-scaffold-bar">
+                            ${
+                              sc.visible
+                                ? `<div class="dl-scaffold-meta">
+                                     <span class="dl-scaffold-stage">${escapeHtml(sc.stageLabel)}</span>
+                                     ${
+                                       sc.summaryLabel
+                                         ? `<span class="dl-scaffold-count">${escapeHtml(sc.summaryLabel)}</span>`
+                                         : ''
+                                     }
+                                   </div>
+                                   <div class="dl-scaffold-pattern" aria-label="Abrufhilfe">${wordsHtml}</div>`
+                                : ''
+                            }
+                            <div class="dl-scaffold-actions">
+                              <button
+                                type="button"
+                                class="ui-control dl-scaffold-tip-btn"
+                                id="dl-scaffold-tip-btn"
+                                ${hasMoreLetters ? '' : 'disabled'}
+                              >
+                                ${sc.visible ? 'Tipp (+1 Buchstabe)' : 'Tipp anzeigen'}${tipKbdHtml}
+                              </button>
+                              ${
+                                effectiveDir === 'de_to_target' && sc.firstSyllable
+                                  ? `<button type="button" class="ui-control dl-scaffold-tip-btn" id="dl-scaffold-syllable-btn">
+                                       Erste Silbe hören
+                                     </button>`
+                                  : ''
+                              }
+                            </div>
+                          </div>
+                        `;
+                      })()
+                    : ''
+                }
+
+                ${
+                  revealAnswer
+                    ? `
+                  <div class="dl-answer-box">
+                    <div class="dl-answer-primary">
+                      <div class="dl-answer-main" dir="${effectiveDir === 'target_to_de' ? 'ltr' : curMeta.dir}">${escapeHtml(
+                        effectiveDir === 'target_to_de' ? currentItem.translation : currentItem.word
+                      )}</div>
+                      <div class="dl-answer-submeta">
+                        ${
+                          currentItem.ipa
+                            ? `<span class="clean-word-ipa">${escapeHtml(currentItem.ipa)}</span>`
+                            : ''
+                        }
+                        ${renderCrossMiniBadgeHtml(currentItem.word, currentItem.language)}
+                      </div>
+                    </div>
+
+                    ${
+                      hasCardExtras
+                        ? (() => {
+                            const wordsHtml = curSynData.words.length
+                              ? curSynData.words
+                                  .map(
+                                    (sw) =>
+                                      `<button type="button" class="syn-word-chip" data-speak-synonym="${escapeHtml(sw)}" title="Anhören">${escapeHtml(sw)}</button>`
+                                  )
+                                  .join(', ')
+                              : '<span class="muted">über KI-Erklärung laden</span>';
+                            const showPanel = synAiOpenForId === currentItem.id;
+                            const aiExp = curSynData.cachedAi?.explanation || '';
+                            const isLoading = synAiLoadingForId === currentItem.id;
+                            const exampleTeaser = currentItem.example
+                              ? String(currentItem.example).trim().slice(0, 72) +
+                                (String(currentItem.example).trim().length > 72 ? '…' : '')
+                              : '';
+                            return `
+                              <div class="dl-extras-section ${extrasExpanded ? 'is-open' : ''}" id="dl-extras-section">
+                                <button
+                                  type="button"
+                                  class="dl-extras-toggle-btn"
+                                  id="dl-extras-toggle-btn"
+                                  aria-expanded="${extrasExpanded ? 'true' : 'false'}"
+                                >
+                                  <span class="dl-extras-toggle-main">
+                                    <span class="dl-extras-toggle-text">
+                                      ${extrasExpanded ? 'Beispielsatz &amp; Synonyme einfahren' : 'Beispielsatz &amp; Synonyme ausfahren'}
+                                    </span>
+                                    ${
+                                      !extrasExpanded && exampleTeaser
+                                        ? `<span class="dl-extras-teaser">„${escapeHtml(exampleTeaser)}“</span>`
+                                        : ''
+                                    }
+                                  </span>
+                                  <span class="dl-extras-toggle-right">
+                                    <kbd class="dl-extras-kbd">B</kbd>
+                                    <span class="dl-extras-chevron" aria-hidden="true">${SVG.chevronDown}</span>
+                                  </span>
+                                </button>
+                                <div class="dl-extras-body" id="dl-extras-body">
+                                  ${
+                                    currentItem.example
+                                      ? `<div class="dl-extra-example-block">
+                                           <p class="dl-answer-example" dir="${curMeta.dir}">„${renderClickableExampleHtml(
+                                             currentItem.example,
+                                             currentItem.word,
+                                             currentItem.language || 'en'
+                                           )}“</p>
+                                           <button type="button" class="ui-control dl-example-audio-btn" id="dl-speak-example-btn">
+                                             ${SVG.audio} <span>Beispielsatz anhören</span>
+                                           </button>
+                                         </div>`
+                                      : ''
+                                  }
+                                  <div class="syn-split-row">
+                                    <div class="syn-split-left">
+                                      <div class="syn-label">Synonyme:</div>
+                                      <div class="syn-words-list">${wordsHtml}</div>
+                                    </div>
+                                    <button type="button" class="syn-wannwas-btn ${showPanel ? 'is-active' : ''}" id="dl-wannwas-btn" ${isLoading ? 'disabled' : ''}>
+                                      <span class="syn-wannwas-title">${SVG.branch}<span>${isLoading ? 'Lädt…' : 'Wann was?'}</span></span>
+                                    </button>
+                                  </div>
+                                  ${
+                                    showPanel && aiExp
+                                      ? `<div class="syn-ai-result">${escapeHtml(aiExp).replace(/\n/g, '<br/>')}</div>`
+                                      : ''
+                                  }
+                                  ${
+                                    currentItem.mnemonic
+                                      ? `<p class="muted dl-answer-mnemonic">${escapeHtml(currentItem.mnemonic)}</p>`
+                                      : ''
+                                  }
+                                </div>
+                              </div>
+                            `;
+                          })()
+                        : ''
+                    }
+                    ${
+                      needsProblemWordReanchor(curSrs)
+                        ? `<div class="dl-reanchor-row">
+                             <span>Oft vergessen? Zieh das Wort mit einem frischen Satz aus dem Dauerdrill.</span>
+                             <button type="button" class="ui-control dl-reanchor-btn" id="dl-reanchor-btn">Neu verankern</button>
+                           </div>`
+                        : ''
+                    }
+                  </div>
+                `
+                    : ''
+                }
+              </div>
             </div>
           </div>
 
-          ${
-            revealAnswer
-              ? (() => {
-                  const prevSrs = store.srsById[currentItem.id] || {};
-                  const isAbi =
-                    String(currentItem.id).startsWith('fr_abi_') ||
-                    String(currentItem.id).startsWith('abi_');
-                  const deckId = isAbi ? 'abitur' : 'oxford5000';
-                  const now = new Date();
-                  const baseCard =
-                    prevSrs.fsrs ||
-                    defaultSchedulerService.createCard({
-                      word_type: 'noun',
-                      deck_id: deckId,
-                      now,
-                    });
-                  const fmtHint = (rating) => {
-                    try {
-                      const { card } = defaultSchedulerService.reviewCard(baseCard, rating, {
-                        now,
+          <div class="dl-dock-footer ${revealAnswer ? 'is-revealed' : 'is-front'}" id="dl-dock-footer">
+            ${
+              !revealAnswer
+                ? `
+              <button type="button" class="dl-dock-flip-btn" id="dl-reveal-btn">
+                <span>Lösung aufdecken</span>
+                <kbd class="dl-dock-kbd">Space</kbd>
+              </button>
+            `
+                : (() => {
+                    const prevSrs = store.srsById[currentItem.id] || {};
+                    const isAbi =
+                      String(currentItem.id).startsWith('fr_abi_') ||
+                      String(currentItem.id).startsWith('abi_');
+                    const deckId = isAbi ? 'abitur' : 'oxford5000';
+                    const now = new Date();
+                    const baseCard =
+                      prevSrs.fsrs ||
+                      defaultSchedulerService.createCard({
+                        word_type: 'noun',
                         deck_id: deckId,
+                        now,
                       });
-                      const diffMin = Math.round((new Date(card.due).getTime() - now.getTime()) / 60000);
-                      if (diffMin < 60) return `< ${Math.max(1, diffMin)} Min`;
-                      const diffHours = Math.round(diffMin / 60);
-                      if (diffHours < 24) return `${diffHours} Std`;
-                      const days = Math.max(1, Math.round(card.scheduled_days || diffHours / 24));
-                      return days === 1 ? '1 Tag' : `${days} Tage`;
-                    } catch {
-                      return '';
-                    }
-                  };
-                  return `
-            <div class="dl-rate-row">
-              <button type="button" class="btn btn-danger-soft dl-rate-btn" id="dl-rate-again">
-                <span>Nochmal</span>
-                <span class="dl-rate-interval">${fmtHint('Again')}</span>
-              </button>
-              <button type="button" class="btn btn-amber-soft dl-rate-btn" id="dl-rate-hard">
-                <span>Schwer</span>
-                <span class="dl-rate-interval">${fmtHint('Hard')}</span>
-              </button>
-              <button type="button" class="btn btn-primary dl-rate-btn" id="dl-rate-good">
-                <span>Gut</span>
-                <span class="dl-rate-interval">${fmtHint('Good')}</span>
-              </button>
-              <button type="button" class="btn btn-emerald-soft dl-rate-btn" id="dl-rate-easy">
-                <span>Einfach</span>
-                <span class="dl-rate-interval">${fmtHint('Easy')}</span>
-              </button>
-            </div>
-          `;
-                })()
-              : ''
-          }
+                    const curScope = prevSrs.retrievalMode === 'active' ? 'active' : 'passive';
+                    const scopeRetention = getScopeRetentionConfig();
+                    const fmtHint = (rating) => {
+                      try {
+                        const { card } = defaultSchedulerService.reviewCard(baseCard, rating, {
+                          now,
+                          deck_id: deckId,
+                          vocab_scope: curScope,
+                          scopeRetention,
+                        });
+                        const diffMin = Math.round((new Date(card.due).getTime() - now.getTime()) / 60000);
+                        if (diffMin < 60) return `${Math.max(1, diffMin)}m`;
+                        const diffHours = Math.round(diffMin / 60);
+                        if (diffHours < 24) return `${diffHours}h`;
+                        const days = Math.max(1, Math.round(card.scheduled_days || diffHours / 24));
+                        return `${days}T`;
+                      } catch {
+                        return '';
+                      }
+                    };
+                    const cueTargetForPolicy =
+                      effectiveDir === 'de_to_target' ? currentItem.word : currentItem.translation;
+                    const policyScaffold = buildLetterScaffold(cueTargetForPolicy, 'free', 0);
+                    currentTipRatingPolicy = evaluateTipRatingPolicy({
+                      tipsUsed: scaffoldTipSteps,
+                      syllableUsed: scaffoldSyllableUsed,
+                      totalLetters: policyScaffold.totalLetters,
+                      baseSuggestion: suggestedOutcome,
+                    });
+                    const effSuggested = currentTipRatingPolicy.adjustedSuggestion;
+                    const goodLocked = isOutcomeLockedByTips('good', currentTipRatingPolicy);
+                    const easyLocked = isOutcomeLockedByTips('easy', currentTipRatingPolicy);
+                    return `
+              ${
+                currentTipRatingPolicy.capNotice
+                  ? `<div class="dl-tip-cap-note" id="dl-tip-cap-note">${escapeHtml(currentTipRatingPolicy.capNotice)}</div>`
+                  : ''
+              }
+              <div class="dl-rate-row dl-dock-rate-row">
+                <button type="button" class="ui-control dl-rate-btn dl-rate-again" id="dl-rate-again">
+                  <span class="dl-rate-head">
+                    <span class="dl-rate-arrow" aria-hidden="true">↓</span>
+                    <span class="dl-rate-name">Nochmal</span>
+                  </span>
+                  <span class="dl-rate-interval">${fmtHint('Again')}</span>
+                </button>
+                <button type="button" class="ui-control dl-rate-btn dl-rate-hard ${effSuggested === 'hard' ? 'is-tempo-suggested' : ''}" id="dl-rate-hard">
+                  <span class="dl-rate-head">
+                    <span class="dl-rate-arrow" aria-hidden="true">←</span>
+                    <span class="dl-rate-name">Schwer</span>
+                  </span>
+                  <span class="dl-rate-interval">${fmtHint('Hard')}</span>
+                </button>
+                <button type="button" class="ui-control dl-rate-btn dl-rate-good ${effSuggested === 'good' ? 'is-tempo-suggested' : ''} ${goodLocked ? 'is-tip-locked' : ''}" id="dl-rate-good" ${goodLocked ? 'disabled aria-disabled="true"' : ''}>
+                  <span class="dl-rate-head">
+                    <span class="dl-rate-arrow" aria-hidden="true">→</span>
+                    <span class="dl-rate-name">Gut</span>
+                  </span>
+                  <span class="dl-rate-interval">${goodLocked ? 'Gesperrt' : fmtHint('Good')}</span>
+                </button>
+                <button type="button" class="ui-control dl-rate-btn dl-rate-easy ${effSuggested === 'easy' ? 'is-tempo-suggested' : ''} ${easyLocked ? 'is-tip-locked' : ''}" id="dl-rate-easy" ${easyLocked ? 'disabled aria-disabled="true"' : ''}>
+                  <span class="dl-rate-head">
+                    <span class="dl-rate-arrow" aria-hidden="true">↑</span>
+                    <span class="dl-rate-name">Einfach</span>
+                  </span>
+                  <span class="dl-rate-interval">${easyLocked ? 'Gesperrt' : fmtHint('Easy')}</span>
+                </button>
+              </div>
+            `;
+                  })()
+            }
+          </div>
         `
               : `
           <div class="card panel dl-complete-card">
@@ -900,95 +1302,126 @@ export function createDailyLoopController({
         `
         }
 
-        <div class="dl-bottom-grid">
-          <div class="vocab-col-section">
-            <div class="vocab-col-header">
-              <span class="vocab-col-title">Extra-Wort hinzufügen</span>
+        <details class="dl-manage-drawer" id="dl-manage-drawer">
+          <summary class="dl-manage-summary">
+            <span>Eigene Loop-Auswahl (${optedInItems.length}) &amp; Extra-Wort</span>
+            <svg class="lg-svg sm disclosure-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </summary>
+          <p class="muted dl-manage-note">
+            Hier stehen nur Wörter, die du selbst aus der Wortliste oder unten manuell für deine Tagesrunde markiert hast.
+          </p>
+          <div class="dl-bottom-grid">
+            <div class="vocab-col-section">
+              <div class="vocab-col-header">
+                <span class="vocab-col-title">Extra-Wort hinzufügen</span>
+              </div>
+              <div class="dl-quick-add-form">
+                <input type="text" id="dl-add-word" placeholder="Vokabel in Zielsprache" />
+                <input type="text" id="dl-add-trans" placeholder="Deutsche Bedeutung" />
+                <input type="text" id="dl-add-example" placeholder="Optionaler Beispielsatz" />
+                <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+                  <select id="dl-add-lang" class="select-sm">
+                    ${orderedLangChoices
+                      .map(
+                        (l, idx) =>
+                          `<option value="${escapeHtml(l.code)}" ${idx === 0 ? 'selected' : ''}>${escapeHtml(
+                            l.nameDe
+                          )} (${escapeHtml(l.shortBadge)})</option>`
+                      )
+                      .join('')}
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="dl-add-ai-btn">KI ausfüllen</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="dl-add-submit-btn">Hinzufügen</button>
+                </div>
+              </div>
             </div>
-            <div class="dl-quick-add-form">
-              <input type="text" id="dl-add-word" placeholder="Vokabel in Zielsprache" />
-              <input type="text" id="dl-add-trans" placeholder="Deutsche Bedeutung" />
-              <input type="text" id="dl-add-example" placeholder="Optionaler Beispielsatz" />
-              <div style="display:flex;gap:0.5rem;align-items:center;">
-                <select id="dl-add-lang" class="select-sm">
-                  ${orderedLangChoices
-                    .map(
-                      (l, idx) =>
-                        `<option value="${escapeHtml(l.code)}" ${idx === 0 ? 'selected' : ''}>${escapeHtml(
-                          l.nameDe
-                        )} (${escapeHtml(l.shortBadge)})</option>`
-                    )
-                    .join('')}
-                </select>
-                <button type="button" class="btn btn-primary btn-sm" id="dl-add-submit-btn">Hinzufügen</button>
+
+            <div class="vocab-col-section">
+              <div class="vocab-col-header">
+                <span class="vocab-col-title">Deine Auswahl (${optedInItems.length})</span>
+                <div style="display:flex;align-items:center;gap:0.45rem;">
+                  <select id="dl-cap-select" class="select-sm" aria-label="Tageslimit">
+                    ${Array.from(new Set([5, 10, 15, 20, 30, 50, 100, store.dailyCap || 20]))
+                      .sort((a, b) => a - b)
+                      .map((n) => `<option value="${n}" ${store.dailyCap === n ? 'selected' : ''}>${n}/Tag</option>`)
+                      .join('')}
+                  </select>
+                  ${
+                    optedInItems.length > 0
+                      ? `<button type="button" class="link-btn" id="dl-clear-selection-btn" title="Alle Wörter aus der Loop-Auswahl entfernen">Leeren</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="clean-vocab-list" style="max-height:260px;overflow-y:auto;">
+                ${
+                  optedInItems.length === 0
+                    ? '<p class="muted" style="font-size:0.84rem;padding:0.5rem 0;">Noch keine Wörter gewählt.</p>'
+                    : optedInItems
+                        .slice(0, 40)
+                        .map((item) => {
+                          const srs = store.srsById[item.id];
+                          const isDone = store.session.doneIds.includes(item.id);
+                          const itemMeta = getLanguageMeta(item.language, { customLanguages: customLangs, settings: settingsObj });
+                          return `
+                            <div class="clean-word-row dl-mini-row">
+                              <div class="clean-word-top">
+                                <div class="clean-word-main">
+                                  <div class="clean-word-head">
+                                    <span class="lang-code-tag ${item.language === 'fr' ? 'fr' : ''}">${escapeHtml(
+                                      itemMeta.shortBadge
+                                    )}</span>
+                                    <strong>${escapeHtml(item.word)}</strong>
+                                    <span class="muted" style="font-size:0.82rem;">${escapeHtml(item.translation)}</span>
+                                  </div>
+                                </div>
+                                <div class="clean-word-actions">
+                                  ${
+                                    isDone
+                                      ? `<span class="clean-word-meta" style="color:var(--status-success);">Fertig</span>`
+                                      : srs?.intervalDays
+                                        ? `<span class="clean-word-meta">${srs.intervalDays}T</span>`
+                                        : ''
+                                  }
+                                  <button type="button" class="glass-icon-btn dl-speak-list-btn" data-id="${escapeHtml(
+                                    item.id
+                                  )}" title="Vorlesen">${SVG.audio}</button>
+                                  <button type="button" class="glass-icon-btn dl-remove-btn" data-id="${escapeHtml(
+                                    item.id
+                                  )}" title="Aus Loop entfernen">${SVG.x}</button>
+                                </div>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')
+                }
               </div>
             </div>
           </div>
-
-          <div class="vocab-col-section">
-            <div class="vocab-col-header">
-              <span class="vocab-col-title">Deine Loop-Auswahl (${optedInItems.length})</span>
-              <select id="dl-cap-select" class="select-sm" aria-label="Tageslimit">
-                ${Array.from(new Set([5, 10, 15, 20, 30, 50, 100, store.dailyCap || 20]))
-                  .sort((a, b) => a - b)
-                  .map((n) => `<option value="${n}" ${store.dailyCap === n ? 'selected' : ''}>${n}/Tag</option>`)
-                  .join('')}
-              </select>
-            </div>
-            <div class="clean-vocab-list" style="max-height:260px;overflow-y:auto;">
-              ${
-                optedInItems.length === 0
-                  ? '<p class="muted" style="font-size:0.84rem;padding:0.5rem 0;">Noch keine Wörter gewählt.</p>'
-                  : optedInItems
-                      .slice(0, 40)
-                      .map((item) => {
-                        const srs = store.srsById[item.id];
-                        const isDone = store.session.doneIds.includes(item.id);
-                        const itemMeta = getLanguageMeta(item.language, { customLanguages: customLangs, settings: settingsObj });
-                        return `
-                          <div class="clean-word-row" style="padding:0.55rem 0.15rem;">
-                            <div class="clean-word-top">
-                              <div class="clean-word-main">
-                                <div class="clean-word-head">
-                                  <span class="lang-code-tag ${item.language === 'fr' ? 'fr' : ''}">${escapeHtml(
-                                    itemMeta.shortBadge
-                                  )}</span>
-                                  <strong>${escapeHtml(item.word)}</strong>
-                                  <span class="muted" style="font-size:0.82rem;">${escapeHtml(item.translation)}</span>
-                                  ${renderCrossMiniBadgeHtml(item.word, item.language, { compact: true })}
-                                </div>
-                              </div>
-                              <div class="clean-word-actions">
-                                ${
-                                  isDone
-                                    ? `<span class="clean-word-meta" style="color:#10b981;">Fertig</span>`
-                                    : srs?.intervalDays
-                                      ? `<span class="clean-word-meta">${srs.intervalDays}T</span>`
-                                      : ''
-                                }
-                                <button type="button" class="glass-icon-btn dl-speak-list-btn" data-id="${escapeHtml(
-                                  item.id
-                                )}" title="Vorlesen">${SVG.audio}</button>
-                                <button type="button" class="glass-icon-btn dl-remove-btn" data-id="${escapeHtml(
-                                  item.id
-                                )}" title="Entfernen">${SVG.x}</button>
-                              </div>
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join('')
-              }
-            </div>
-          </div>
-        </div>
+        </details>
       </div>
     `;
 
     hydrateCrossTranslations(container, { settings: getSettings?.() || {} });
 
+    // Live retrieval timer (updates readout while card front is active)
+    stopTempoTicker();
+    if (currentItem && !revealAnswer && !ignoreTempoForCard) {
+      tempoTickInterval = setInterval(() => {
+        const readoutEl = container.querySelector('#dl-tempo-readout');
+        if (!readoutEl) {
+          stopTempoTicker();
+          return;
+        }
+        const sec = Math.min(20, Math.max(0, Number(getCurrentElapsedSec()) || 0));
+        readoutEl.textContent = ignoreTempoForCard ? 'ohne Zeit' : `${sec.toFixed(1)}s${sec >= 20 ? '+' : ''}`;
+        readoutEl.title = formatTempoDisplay(sec, medianSec, ignoreTempoForCard);
+      }, 120);
+    }
+
     // Auto-speak active card when enabled (and when showing target language)
-    if (currentItem && store.autoSpeak && direction === 'target_to_de' && lastAutoSpokenId !== currentItem.id) {
+    if (currentItem && store.autoSpeak && effectiveDir === 'target_to_de' && lastAutoSpokenId !== currentItem.id) {
       lastAutoSpokenId = currentItem.id;
       setTimeout(() => speakItem(currentItem, { rate: 0.95 }), 120);
     }
@@ -996,9 +1429,19 @@ export function createDailyLoopController({
     window.__updateFullscreenTopBar?.();
 
     container.querySelector('#dl-open-wordlist-btn')?.addEventListener('click', () => onGoToWordList?.());
-    container.querySelector('#dl-fullscreen-btn')?.addEventListener('click', () => window.__toggleLearningFullscreen?.(true));
-    container.querySelector('#dl-card-fs-btn')?.addEventListener('click', () => window.__toggleLearningFullscreen?.());
-    container.querySelector('#dl-exit-fullscreen-btn')?.addEventListener('click', () => window.__toggleLearningFullscreen?.(false));
+    container.querySelector('#dl-fullscreen-btn')?.addEventListener('click', () =>
+      (window.__toggleVocabFocusMode || window.__toggleLearningFullscreen)?.(true)
+    );
+    container.querySelector('#dl-card-fs-btn')?.addEventListener('click', () =>
+      (window.__toggleVocabFocusMode || window.__toggleLearningFullscreen)?.()
+    );
+    container.querySelector('#dl-exit-fullscreen-btn')?.addEventListener('click', () =>
+      (window.__toggleVocabFocusMode || window.__toggleLearningFullscreen)?.(false)
+    );
+    container.querySelector('#dl-tempo-ignore-btn')?.addEventListener('click', () => {
+      ignoreTempoForCard = !ignoreTempoForCard;
+      render(container);
+    });
     container.querySelector('#dl-more-menu-btn')?.addEventListener('click', () => {
       moreMenuOpen = !moreMenuOpen;
       render(container);
@@ -1020,8 +1463,12 @@ export function createDailyLoopController({
       saveStore();
     });
     container.querySelector('#dl-toggle-dir-btn')?.addEventListener('click', () => {
-      direction = direction === 'target_to_de' ? 'de_to_target' : 'target_to_de';
+      manualDirectionOverride = true;
+      direction = effectiveDir === 'target_to_de' ? 'de_to_target' : 'target_to_de';
       revealAnswer = false;
+      extrasExpanded = false;
+      frozenElapsedSec = null;
+      cardShownAtMs = Date.now();
       lastAutoSpokenId = null;
       render(container);
     });
@@ -1039,11 +1486,201 @@ export function createDailyLoopController({
       },
       showToast,
     });
-    container.querySelector('#dl-reveal-btn')?.addEventListener('click', () => {
+
+    const revealCurrentCard = () => {
+      if (revealAnswer || !currentItem) return;
+      frozenElapsedSec = getCurrentElapsedSec();
+      stopTempoTicker();
       revealAnswer = true;
+      triggerHaptic('tap');
       if (currentItem && store.autoSpeak) speakItem(currentItem, { rate: 0.95 });
       render(container);
+      window.__fitVocabFocusStage?.();
+    };
+
+    container.querySelector('#dl-reveal-btn')?.addEventListener('click', revealCurrentCard);
+
+    container.querySelector('#dl-scaffold-tip-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      scaffoldTipSteps += 1;
+      triggerHaptic('select');
+      render(container);
+      window.__fitVocabFocusStage?.();
     });
+
+    container.querySelector('#dl-scaffold-syllable-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentItem) return;
+      scaffoldSyllableUsed = true;
+      const sc = buildLetterScaffold(currentItem.word, resolveScaffoldStage(curSrs), scaffoldTipSteps);
+      if (sc.firstSyllable && typeof speakText === 'function') {
+        speakText(sc.firstSyllable, { lang: resolveTtsLocale(currentItem.language || 'en'), rate: 0.78 });
+      }
+    });
+
+    container.querySelector('#dl-reanchor-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!currentItem) return;
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Verankere…';
+      let freshExample = '';
+      if (typeof onAiCompleteVocab === 'function') {
+        try {
+          const filled = await onAiCompleteVocab({
+            word: currentItem.word,
+            translation: currentItem.translation,
+            language: currentItem.language || 'en',
+          });
+          if (filled?.example && filled.example !== currentItem.example) {
+            freshExample = filled.example;
+          }
+        } catch {
+          // Offline-Fallback unten
+        }
+      }
+      if (!freshExample) freshExample = buildOfflineReanchorSentence(currentItem);
+      currentItem.example = freshExample;
+      const srsEntry = store.srsById[currentItem.id] || {};
+      const lapsesNow = Math.max(Number(srsEntry.fsrs?.lapses || 0), Number(srsEntry.timesAgain || 0));
+      srsEntry.reanchoredAt = new Date().toISOString();
+      srsEntry.reanchoredAtLapse = lapsesNow;
+      if (srsEntry.fsrs) srsEntry.fsrs.leech = false;
+      store.srsById[currentItem.id] = srsEntry;
+      extrasExpanded = true;
+      saveStore();
+      showToast?.('Problemwort mit neuem Beispielsatz verankert');
+      render(container);
+      window.__fitVocabFocusStage?.();
+    });
+
+    container.querySelector('#dl-extras-toggle-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      extrasExpanded = !extrasExpanded;
+      triggerHaptic('select');
+      render(container);
+      window.__fitVocabFocusStage?.();
+    });
+
+    // RemNote 4-Direction Swipe & Swipe-Down for Beispielsätze + Tap-to-Flip
+    const cardStageEl = container.querySelector('#dl-active-card-stage');
+    const swipeIndicatorEl = container.querySelector('#dl-swipe-indicator');
+    if (cardStageEl && currentItem) {
+      let dragActive = false;
+      let pointerId = null;
+      let startX = 0;
+      let startY = 0;
+      let lastDx = 0;
+      let lastDy = 0;
+      let didDrag = false;
+      const SWIPE_THRESHOLD = 58;
+
+      const resetCardSwipeVisual = () => {
+        cardStageEl.classList.remove('is-swiping');
+        cardStageEl.style.removeProperty('--swipe-x');
+        cardStageEl.style.removeProperty('--swipe-y');
+        cardStageEl.style.removeProperty('--swipe-rot');
+        if (swipeIndicatorEl) {
+          swipeIndicatorEl.className = 'dl-swipe-indicator';
+          swipeIndicatorEl.textContent = '';
+        }
+      };
+
+      const resolveSwipeIntent = (dx, dy) => {
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        if (absX < 18 && absY < 18) return null;
+        if (absX >= absY) {
+          return dx > 0
+            ? { dir: 'right', action: 'good', label: '→ Gut', tone: 'is-good', ready: absX >= SWIPE_THRESHOLD }
+            : { dir: 'left', action: 'hard', label: '← Schwer', tone: 'is-hard', ready: absX >= SWIPE_THRESHOLD };
+        }
+        if (dy < 0) {
+          return { dir: 'up', action: 'easy', label: '↑ Einfach', tone: 'is-easy', ready: absY >= SWIPE_THRESHOLD };
+        }
+        return { dir: 'down', action: 'again', label: '↓ Nochmal', tone: 'is-again', ready: absY >= SWIPE_THRESHOLD };
+      };
+
+      cardStageEl.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        if (e.target.closest('button, a, input, select, label, .card-more-popover, .ex-word-token, .dl-extras-section')) return;
+        dragActive = true;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastDx = 0;
+        lastDy = 0;
+        didDrag = false;
+      });
+
+      cardStageEl.addEventListener('pointermove', (e) => {
+        if (!dragActive || e.pointerId !== pointerId) return;
+        lastDx = e.clientX - startX;
+        lastDy = e.clientY - startY;
+        const dist = Math.hypot(lastDx, lastDy);
+        if (dist > 10) didDrag = true;
+        if (!revealAnswer) return;
+
+        const intent = resolveSwipeIntent(lastDx, lastDy);
+        if (!intent) return;
+
+        // In normal scrollable mode, preserve vertical page scroll unless inside Focus Mode
+        const inFocus = document.body.classList.contains('vocab-focus-mode');
+        if (!inFocus && (intent.dir === 'up' || intent.dir === 'down')) {
+          return;
+        }
+
+        cardStageEl.classList.add('is-swiping');
+        const clampedX = Math.max(-44, Math.min(44, lastDx * 0.32));
+        const clampedY = Math.max(-36, Math.min(36, lastDy * 0.28));
+        const rot = Math.max(-3.5, Math.min(3.5, lastDx * 0.022));
+        cardStageEl.style.setProperty('--swipe-x', `${clampedX.toFixed(1)}px`);
+        cardStageEl.style.setProperty('--swipe-y', `${clampedY.toFixed(1)}px`);
+        cardStageEl.style.setProperty('--swipe-rot', `${rot.toFixed(2)}deg`);
+
+        if (swipeIndicatorEl) {
+          swipeIndicatorEl.className = `dl-swipe-indicator is-visible ${intent.tone} ${intent.ready ? 'is-ready' : ''}`;
+          swipeIndicatorEl.textContent = intent.label;
+        }
+      });
+
+      const finishPointer = (e) => {
+        if (!dragActive || e.pointerId !== pointerId) return;
+        dragActive = false;
+        pointerId = null;
+
+        if (!didDrag) {
+          resetCardSwipeVisual();
+          if (!revealAnswer && e.target.closest('#dl-flashcard-surface')) {
+            revealCurrentCard();
+          }
+          return;
+        }
+
+        const intent = revealAnswer ? resolveSwipeIntent(lastDx, lastDy) : null;
+        resetCardSwipeVisual();
+        if (!intent || !intent.ready) return;
+
+        const inFocus = document.body.classList.contains('vocab-focus-mode');
+        if (!inFocus && (intent.dir === 'up' || intent.dir === 'down')) {
+          return;
+        }
+
+        if (isOutcomeLockedByTips(intent.action, currentTipRatingPolicy)) {
+          showToast?.(currentTipRatingPolicy.capNotice || 'Mit Tipp ist diese Bewertung gesperrt');
+          return;
+        }
+        answerCurrentCard(intent.action);
+      };
+
+      cardStageEl.addEventListener('pointerup', finishPointer);
+      cardStageEl.addEventListener('pointercancel', () => {
+        dragActive = false;
+        pointerId = null;
+        resetCardSwipeVisual();
+      });
+    }
+
     container.querySelectorAll('.syn-word-chip[data-speak-synonym]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1073,14 +1710,44 @@ export function createDailyLoopController({
         render(container);
       }
     });
-    container.querySelector('#dl-rate-again')?.addEventListener('click', () => answerCurrentCard('again'));
-    container.querySelector('#dl-rate-hard')?.addEventListener('click', () => answerCurrentCard('hard'));
-    container.querySelector('#dl-rate-good')?.addEventListener('click', () => answerCurrentCard('good'));
-    container.querySelector('#dl-rate-easy')?.addEventListener('click', () => answerCurrentCard('easy'));
+    pendingEnterAnimation = false;
+    container.querySelector('#dl-rate-again')?.addEventListener('click', () => animateAndAnswer('again'));
+    container.querySelector('#dl-rate-hard')?.addEventListener('click', () => animateAndAnswer('hard'));
+    container.querySelector('#dl-rate-good')?.addEventListener('click', () => animateAndAnswer('good'));
+    container.querySelector('#dl-rate-easy')?.addEventListener('click', () => animateAndAnswer('easy'));
     container.querySelector('#dl-close-loop-btn')?.addEventListener('click', () => closeDailyLoop());
     container.querySelector('#dl-extra-round-btn')?.addEventListener('click', () => {
       ensureTodaySession(true);
       render(container);
+    });
+    container.querySelector('#dl-add-ai-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const wordEl = container.querySelector('#dl-add-word');
+      const transEl = container.querySelector('#dl-add-trans');
+      const exEl = container.querySelector('#dl-add-example');
+      const lang = container.querySelector('#dl-add-lang')?.value || activeLangs[0] || 'en';
+      const w = (wordEl?.value || '').trim();
+      const t = (transEl?.value || '').trim();
+      if (!w && !t) {
+        showToast?.('Bitte zuerst ein Wort oder eine deutsche Bedeutung eingeben.');
+        return;
+      }
+      if (typeof onAiCompleteVocab !== 'function') return;
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'KI ergänzt…';
+      try {
+        const filled = await onAiCompleteVocab({ word: w, translation: t, language: lang });
+        if (filled) {
+          if (wordEl && filled.word) wordEl.value = filled.word;
+          if (transEl && filled.translation) transEl.value = filled.translation;
+          if (exEl && filled.example) exEl.value = filled.example;
+          triggerHaptic('success');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
     });
     container.querySelector('#dl-add-submit-btn')?.addEventListener('click', () => {
       const w = container.querySelector('#dl-add-word')?.value || '';
@@ -1096,6 +1763,17 @@ export function createDailyLoopController({
     container.querySelector('#dl-cap-select')?.addEventListener('change', (e) => {
       store.dailyCap = Math.max(5, Math.min(100, Math.round(Number(e.target.value) || 20)));
       saveStore();
+      render(container);
+    });
+    container.querySelector('#dl-clear-selection-btn')?.addEventListener('click', () => {
+      store.optedInIds = [];
+      store.session.queueIds = [];
+      store.session.doneIds = [];
+      store.session.closed = false;
+      revealAnswer = false;
+      extrasExpanded = false;
+      saveStore();
+      showToast?.('Loop-Auswahl geleert — wähle neue Wörter in der Wortliste');
       render(container);
     });
     container.querySelectorAll('.dl-speak-list-btn').forEach((btn) => {
@@ -1117,9 +1795,61 @@ export function createDailyLoopController({
     return nextCap;
   }
 
+  function handleKeyAction(key, rawEvent = null) {
+    if (!hostEl) return false;
+    const currentId = store.session.queueIds[0];
+    if (!currentId) return false;
+    if (!revealAnswer && rawEvent && matchesTipShortcut(rawEvent, getSettings?.()?.tipShortcutKey)) {
+      scaffoldTipSteps += 1;
+      triggerHaptic('tap');
+      render(hostEl);
+      if (typeof window !== 'undefined') window.__fitVocabFocusStage?.();
+      return true;
+    }
+    if (key === 'Space' || key === 'Enter') {
+      if (!revealAnswer) {
+        frozenElapsedSec = getCurrentElapsedSec();
+        stopTempoTicker();
+        triggerHaptic('tap');
+        revealAnswer = true;
+        render(hostEl);
+        if (typeof window !== 'undefined') window.__fitVocabFocusStage?.();
+        return true;
+      }
+      return false;
+    }
+    if (revealAnswer) {
+      if (key === 'b' || key === 'B') {
+        extrasExpanded = !extrasExpanded;
+        triggerHaptic('select');
+        render(hostEl);
+        if (typeof window !== 'undefined') window.__fitVocabFocusStage?.();
+        return true;
+      }
+      if (key === '1' || key === 'ArrowDown') {
+        animateAndAnswer('again');
+        return true;
+      }
+      if (key === '2' || key === 'ArrowLeft') {
+        animateAndAnswer('hard');
+        return true;
+      }
+      if (key === '3' || key === 'ArrowRight') {
+        animateAndAnswer('good');
+        return true;
+      }
+      if (key === '4' || key === 'ArrowUp') {
+        animateAndAnswer('easy');
+        return true;
+      }
+    }
+    return false;
+  }
+
   return {
     render,
     setDailyCap,
+    handleKeyAction,
     isOptedIn,
     toggleOptIn,
     bulkAddToLoop,

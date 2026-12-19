@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Index OS — Englisch / B2 / Gesellschaft</title>
+
+  <style>
+    :root {
+      --bg-paper: #F8F7F4;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFECE6;
+      --ink: #1C1C1E;
+      --muted: #6B6B70;
+      --border: #E5E3DC;
+      --handle: #B5B2A8;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-serif: Georgia, "Times New Roman", serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background-color: var(--bg-paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Nur während eines aktiven Drags aktivieren, niemals global auf der Liste */
+    body.is-dragging {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body.cursor-ew {
+      cursor: ew-resize;
+    }
+
+    /* ==================== HEADER (STATISCH) ==================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background-color: rgba(248, 247, 244, 0.96);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 0 36px 0 24px;
+      height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .brand {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .sep {
+      color: #C9C6BC;
+      user-select: none;
+    }
+
+    .crumb-current {
+      color: var(--ink);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .kbd-badge {
+      font-size: 11px;
+      color: var(--muted);
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 7px;
+    }
+
+    .download-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .download-btn:hover {
+      background-color: var(--bg-subtle);
+      border-color: #D2CFC6;
+    }
+
+    .download-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      flex-shrink: 0;
+    }
+
+    /* ==================== STATISCHE HAUPTANSICHT ==================== */
+    .main-view {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 36px 36px 88px 24px;
+    }
+
+    .page-header {
+      margin-bottom: 28px;
+    }
+
+    .page-kicker {
+      font-size: 11px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .page-title {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    .page-subtitle {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.55;
+      max-width: 580px;
+    }
+
+    /* Rahmenlose Vokabelliste (Text bleibt normal auswählbar) */
+    .vocab-list {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .vocab-item {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 15px 12px;
+      margin: 0 -12px;
+      border-bottom: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+
+    .vocab-item:last-child {
+      border-bottom: none;
+    }
+
+    .vocab-item:hover {
+      background-color: rgba(239, 236, 230, 0.55);
+    }
+
+    .vocab-item.is-selected {
+      background-color: var(--bg-subtle);
+    }
+
+    .vocab-left {
+      min-width: 0;
+    }
+
+    .vocab-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 10px;
+    }
+
+    .vocab-word {
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 400;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .vocab-ipa {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .vocab-pos {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background-color: var(--bg-paper);
+    }
+
+    .vocab-de {
+      font-size: 13.5px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.45;
+    }
+
+    .vocab-status {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink);
+      opacity: 0;
+      flex-shrink: 0;
+      transition: opacity 140ms ease;
+    }
+
+    .vocab-item.is-selected .vocab-status {
+      opacity: 1;
+    }
+
+    .list-footer {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* ==================== VOKABEL-KONTEXTMENÜ (LONG-PRESS / RECHTSKLICK) ==================== */
+    .vocab-menu {
+      position: fixed;
+      z-index: 80;
+      min-width: 215px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px;
+      box-shadow: 0 8px 24px rgba(28, 28, 30, 0.08);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(4px) scale(0.98);
+      transition: opacity 140ms ease, transform 140ms ease;
+    }
+
+    .vocab-menu.is-open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+
+    .vocab-menu-header {
+      font-family: var(--font-serif);
+      font-size: 13px;
+      color: var(--muted);
+      padding: 6px 10px 7px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+
+    .vocab-menu-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink);
+      cursor: pointer;
+      display: block;
+      transition: background-color 120ms ease;
+    }
+
+    .vocab-menu-btn:hover,
+    .vocab-menu-btn:focus-visible {
+      background-color: var(--bg-subtle);
+      outline: none;
+    }
+
+    /* ==================== RECHTE ZIEH-ZONE (AUSFAHREN) ==================== */
+    .right-edge-zone {
+      position: fixed;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: 32px;
+      z-index: 60;
+      touch-action: none;
+      cursor: ew-resize;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 7px;
+      user-select: none;
+      -webkit-user-select: none;
+      outline: none;
+    }
+
+    .right-edge-zone.is-disabled {
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    .right-edge-line {
+      width: 4px;
+      height: 52px;
+      border-radius: 999px;
+      background-color: var(--handle);
+      transition: background-color 140ms ease, width 140ms ease;
+    }
+
+    .right-edge-zone:hover .right-edge-line,
+    .right-edge-zone:focus-visible .right-edge-line {
+      width: 5px;
+      background-color: var(--ink);
+    }
+
+    /* ==================== DEZENTER BACKDROP ==================== */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background-color: rgba(28, 28, 30, 0.08);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .backdrop.no-transition {
+      transition: none !important;
+    }
+
+    /* ==================== KURS-CHAT SIDE DRAWER ==================== */
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      width: 410px;
+      background-color: var(--bg-surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      overflow: visible;
+    }
+
+    .drawer.is-open {
+      transform: translateX(0);
+    }
+
+    .drawer.no-transition {
+      transition: none !important;
+    }
+
+    .drawer-inner {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* Linke Kante (28px Griffzone zum Skalieren & Zuschieben) */
+    .resize-edge {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -14px;
+      width: 28px;
+      z-index: 65;
+      touch-action: none;
+      cursor: ew-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .resize-line {
+      width: 4px;
+      height: 52px;
+      border-radius: 999px;
+      background-color: var(--handle);
+      opacity: 0.5;
+      transition: opacity 140ms ease, width 140ms ease, background-color 140ms ease;
+    }
+
+    .resize-edge:hover .resize-line,
+    .resize-edge.is-active .resize-line {
+      width: 5px;
+      opacity: 1;
+      background-color: var(--ink);
+    }
+
+    /* Drawer Header */
+    .drawer-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+      background-color: var(--bg-surface);
+    }
+
+    .drawer-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .drawer-title {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .context-badge {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+      background-color: var(--bg-paper);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .close-btn {
+      width: 30px;
+      height: 30px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .close-btn:hover {
+      background-color: var(--bg-subtle);
+      color: var(--ink);
+    }
+
+    /* Nachrichtenbereich */
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background-color: var(--bg-paper);
+      touch-action: pan-y;
+    }
+
+    .msg-row {
+      display: flex;
+      width: 100%;
+    }
+
+    .msg-row.user {
+      justify-content: flex-end;
+    }
+
+    .msg-row.tutor {
+      justify-content: flex-start;
+    }
+
+    .msg-bubble {
+      max-width: 88%;
+      font-size: 13.5px;
+      line-height: 1.55;
+      padding: 10px 13px;
+      border-radius: 12px;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+
+    .msg-row.user .msg-bubble {
+      background-color: var(--ink);
+      color: var(--bg-surface);
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg-row.tutor .msg-bubble {
+      background-color: var(--bg-surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg-bubble p {
+      margin-bottom: 6px;
+    }
+
+    .msg-bubble p:last-child {
+      margin-bottom: 0;
+    }
+
+    .msg-bubble blockquote {
+      border-left: 2px solid #D0CDC4;
+      padding-left: 10px;
+      margin: 6px 0;
+      color: var(--muted);
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 14px;
+    }
+
+    /* Quick Chips & Eingabefeld */
+    .drawer-footer {
+      padding: 10px 14px 14px;
+      border-top: 1px solid var(--border);
+      background-color: var(--bg-surface);
+      flex-shrink: 0;
+    }
+
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .chip-btn {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--muted);
+      background-color: var(--bg-paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      cursor: pointer;
+      transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .chip-btn:hover {
+      color: var(--ink);
+      background-color: var(--bg-subtle);
+      border-color: #D2CFC6;
+    }
+
+    .chat-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .chat-input {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      color: var(--ink);
+      background-color: var(--bg-paper);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      outline: none;
+      transition: border-color 140ms ease;
+    }
+
+    .chat-input:focus {
+      border-color: var(--muted);
+    }
+
+    .chat-input::placeholder {
+      color: #9A9A9F;
+    }
+
+    .send-btn {
+      flex-shrink: 0;
+      white-space: nowrap;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--bg-surface);
+      background-color: var(--ink);
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      cursor: pointer;
+      transition: opacity 140ms ease;
+    }
+
+    .send-btn:hover {
+      opacity: 0.9;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      background-color: var(--ink);
+      color: var(--bg-surface);
+      font-size: 12px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+    }
+
+    @media (max-width: 600px) {
+      .topbar-inner { padding: 0 28px 0 16px; }
+      .main-view { padding: 24px 28px 72px 16px; }
+      .kbd-badge { display: none; }
+      .download-btn span { display: none; }
+      .page-title { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== HEADER ==================== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <nav class="breadcrumb" aria-label="Pfad">
+        <span class="brand">Index OS</span>
+        <span class="sep">/</span>
+        <span>Englisch</span>
+        <span class="sep">/</span>
+        <span>B2</span>
+        <span class="sep">/</span>
+        <span class="crumb-current">Gesellschaft</span>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="kbd-badge" title="Kurs-Chat umschalten">Strg+J</span>
+        <button id="downloadBtn" class="download-btn" type="button" title="Als HTML herunterladen">
+          <svg viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+          </svg>
+          <span>HTML herunterladen</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== STATISCHE HAUPTANSICHT ==================== -->
+  <main class="main-view">
+    <div class="page-header">
+      <div class="page-kicker">Vokabelsammlung · B2 / C1</div>
+      <h1 class="page-title">Gesellschaft &amp; Debatte</h1>
+      <p class="page-subtitle">
+        Klicke ein Wort als Kontext an oder halte es kurz gedrückt (bzw. Rechtsklick) für Direktaktionen. Ziehe am rechten Rand nach links, um den Kurs-Chat hereinzuholen.
+      </p>
+    </div>
+
+    <section id="vocabList" class="vocab-list" aria-label="Vokabelliste"></section>
+
+    <div class="list-footer">
+      <span>8 Begriffe · FSRS aktiv</span>
+      <span>Gedrückt halten / Rechtsklick für Optionen</span>
+    </div>
+  </main>
+
+  <!-- ==================== VOKABEL-KONTEXTMENÜ ==================== -->
+  <div id="vocabMenu" class="vocab-menu" role="menu" aria-hidden="true">
+    <div id="vocabMenuTitle" class="vocab-menu-header">abolish</div>
+    <button type="button" class="vocab-menu-btn" data-action="explain" role="menuitem">Im Kurs-Chat erklären</button>
+    <button type="button" class="vocab-menu-btn" data-action="example" role="menuitem">Beispielsatz generieren</button>
+    <button type="button" class="vocab-menu-btn" data-action="mnemonic" role="menuitem">Eselsbrücke</button>
+    <button type="button" class="vocab-menu-btn" data-action="copy" role="menuitem">Wort kopieren</button>
+  </div>
+
+  <!-- ==================== RECHTE ZIEH-ZONE (AUSFAHREN) ==================== -->
+  <div
+    id="rightEdgeZone"
+    class="right-edge-zone"
+    role="button"
+    tabindex="0"
+    aria-label="Kurs-Chat öffnen"
+    title="Nach links ziehen oder klicken"
+  >
+    <div class="right-edge-line" aria-hidden="true"></div>
+  </div>
+
+  <!-- ==================== BACKDROP ==================== -->
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+
+  <!-- ==================== KURS-CHAT SIDE DRAWER ==================== -->
+  <aside id="drawer" class="drawer" role="dialog" aria-label="Kurs-Chat" aria-hidden="true">
+    <!-- Linke Kante zum Skalieren & Zuschieben -->
+    <div
+      id="resizeEdge"
+      class="resize-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Breite anpassen oder schließen"
+      title="Ziehen zum Skalieren oder Zuschieben"
+    >
+      <div class="resize-line" aria-hidden="true"></div>
+    </div>
+
+    <div class="drawer-inner">
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <h2 class="drawer-title">Kurs-Chat</h2>
+          <span id="contextBadge" class="context-badge">abolish</span>
+        </div>
+        <button id="closeBtn" class="close-btn" type="button" aria-label="Schließen">&times;</button>
+      </div>
+
+      <div id="chatMessages" class="chat-messages"></div>
+
+      <div class="drawer-footer">
+        <div class="chips-row">
+          <button type="button" class="chip-btn" data-chip="Beispielsatz">Beispielsatz</button>
+          <button type="button" class="chip-btn" data-chip="Eselsbrücke">Eselsbrücke</button>
+          <button type="button" class="chip-btn" data-chip="Unterschied">Unterschied</button>
+        </div>
+
+        <form id="chatForm" class="chat-form">
+          <input
+            id="chatInput"
+            class="chat-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Frage zu „abolish“ stellen …"
+          />
+          <button type="submit" class="send-btn">Senden</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Dezenter Toast -->
+  <div id="toast" class="toast" role="status">Gespeichert</div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ==================== 1. SICHERER SPEICHER (LOCALSTORAGE + FALLBACK) ====================
+      const STORAGE_KEY = 'index_os_kurschat_width_v1';
+      let memoryWidth = null;
+
+      function getDefaultWidth() {
+        return Math.round(Math.min(410, window.innerWidth * 0.9));
+      }
+
+      function readSavedWidth() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? parseInt(raw, 10) : NaN;
+          if (Number.isFinite(parsed)) {
+            memoryWidth = parsed;
+            return parsed;
+          }
+        } catch (_) {
+          // Fallback in restriktiven iFrames
+        }
+        return memoryWidth !== null ? memoryWidth : getDefaultWidth();
+      }
+
+      function writeSavedWidth(width) {
+        memoryWidth = Math.round(width);
+        try {
+          window.localStorage.setItem(STORAGE_KEY, String(memoryWidth));
+        } catch (_) {
+          // Fallback in restriktiven iFrames
+        }
+      }
+
+      function getWidthBounds() {
+        const vw = window.innerWidth;
+        const isMobile = vw < 640;
+        const minWidth = isMobile ? Math.round(Math.min(300, vw * 0.82)) : 330;
+        const maxWidth = isMobile
+          ? Math.round(vw * 0.94)
+          : Math.max(minWidth, Math.round(Math.min(680, vw * 0.85)));
+        return { minWidth, maxWidth };
+      }
+
+      function clampWidth(w) {
+        const { minWidth, maxWidth } = getWidthBounds();
+        return Math.round(Math.max(minWidth, Math.min(maxWidth, w)));
+      }
+
+      // ==================== 2. VOKABELDATEN (8 B2/C1 BEGRIFFE) ====================
+      const VOCABULARY = [
+        {
+          word: 'abolish',
+          ipa: '/əˈbɒl.ɪʃ/',
+          pos: 'Verb',
+          de: 'abschaffen, offiziell aufheben',
+          exampleEn: 'The parliament voted to abolish the outdated tax regulation.',
+          exampleDe: 'Das Parlament stimmte dafür, die veraltete Steuerregelung abzuschaffen.',
+          mnemonic: 'a-bol-ish: Ein altes Gesetz wird wie ein Schild abgehängt und endgültig aufgehoben.',
+          diff: '„abolish“ gilt für Gesetze, Systeme oder Institutionen. Für private Termine oder Abos nutzt man „cancel“.'
+        },
+        {
+          word: 'consensus',
+          ipa: '/kənˈsen.səs/',
+          pos: 'Nomen',
+          de: 'Konsens, allgemeine Übereinstimmung',
+          exampleEn: 'After hours of debate, the committee reached a broad consensus.',
+          exampleDe: 'Nach stundenlanger Debatte erzielte der Ausschuss einen breiten Konsens.',
+          mnemonic: 'con-sensus (gemeinsamer Sinn): Alle ziehen am selben gedanklichen Strang.',
+          diff: '„consensus“ meint eine breite, getragene Einigung; „agreement“ kann auch nur ein schlichter Vertrag zwischen zwei Personen sein.'
+        },
+        {
+          word: 'scrutinize',
+          ipa: '/ˈskruː.tɪ.naɪz/',
+          pos: 'Verb',
+          de: 'genau prüfen, kritisch unter die Lupe nehmen',
+          exampleEn: 'Journalists scrutinize public budgets before elections.',
+          exampleDe: 'Journalisten prüfen öffentliche Haushalte vor Wahlen sehr genau.',
+          mnemonic: 'Scru-tin-ize: Wie mit einer Schraube (screw) tief ins Detail bohren.',
+          diff: 'Deutlich intensiver und kritischer als einfaches „check“ oder „examine“.'
+        },
+        {
+          word: 'resilient',
+          ipa: '/rɪˈzɪl.jənt/',
+          pos: 'Adjektiv',
+          de: 'widerstandsfähig, belastbar',
+          exampleEn: 'Strong local communities remain resilient during economic shifts.',
+          exampleDe: 'Starke lokale Gemeinschaften bleiben bei wirtschaftlichen Umbrüchen widerstandsfähig.',
+          mnemonic: 'Von lateinisch resilire (zurückspringen): biegt sich wie Bambus, bricht aber nicht.',
+          diff: '„resilient“ betont Erholung nach Rückschlägen; „durable“ beschreibt eher haltbare Materialien.'
+        },
+        {
+          word: 'mitigate',
+          ipa: '/ˈmɪt.ɪ.ɡeɪt/',
+          pos: 'Verb',
+          de: 'abmildern, abschwächen',
+          exampleEn: 'Urban trees help mitigate summer heat in dense neighborhoods.',
+          exampleDe: 'Stadtbäume helfen, die Sommerhitze in dichten Vierteln abzumildern.',
+          mnemonic: 'Miti-gate: Ein Tor (gate), das Schaden oder Lärm nur noch mild durchlässt.',
+          diff: 'Steht fast immer mit negativen Folgen (Risiken, Schäden). „reduce“ ist neutraler und allgemeiner.'
+        },
+        {
+          word: 'nuance',
+          ipa: '/ˈnjuː.ɑːns/',
+          pos: 'Nomen',
+          de: 'Feinheit, feiner Bedeutungsunterschied',
+          exampleEn: 'Her speech captured every subtle nuance of the policy debate.',
+          exampleDe: 'Ihre Rede fing jede feine Nuance der politischen Debatte ein.',
+          mnemonic: 'Gleich wie im Deutschen (Nuance) – nur weich englisch ausgesprochen: /ˈnjuː.ɑːns/.',
+          diff: '„nuance“ beschreibt subtile Abstufungen in Ton oder Bedeutung; „detail“ ist ein einzelner Fakt.'
+        },
+        {
+          word: 'pragmatic',
+          ipa: '/præɡˈmæt.ɪk/',
+          pos: 'Adjektiv',
+          de: 'pragmatisch, sachlich-lösungsorientiert',
+          exampleEn: 'The mayor proposed a pragmatic compromise on transit funding.',
+          exampleDe: 'Die Bürgermeisterin schlug einen pragmatischen Kompromiss zur Verkehrsfinanzierung vor.',
+          mnemonic: 'Prag-matic: Praktisch und automatisch auf das Machbare statt auf reine Theorie fokussiert.',
+          diff: '„pragmatic“ betont realistisches Handeln in komplexen Lagen; „practical“ meint oft schlicht alltagstauglich.'
+        },
+        {
+          word: 'ubiquitous',
+          ipa: '/juːˈbɪk.wɪ.təs/',
+          pos: 'Adjektiv',
+          de: 'allgegenwärtig, überall anzutreffen',
+          exampleEn: 'Contactless payments have become ubiquitous across European cities.',
+          exampleDe: 'Kontaktloses Bezahlen ist in europäischen Städten allgegenwärtig geworden.',
+          mnemonic: 'Lateinisch ubique (überall) – klingt wie „you be quick“, also überall gleichzeitig sein.',
+          diff: 'Gehobener als „common“ oder „widespread“; betont, dass etwas wirklich an jedem Ort auftaucht.'
+        }
+      ];
+
+      // ==================== 3. DOM-REFERENZEN & ZUSTAND ====================
+      const vocabListEl = document.getElementById('vocabList');
+      const vocabMenuEl = document.getElementById('vocabMenu');
+      const vocabMenuTitleEl = document.getElementById('vocabMenuTitle');
+      const rightEdgeZoneEl = document.getElementById('rightEdgeZone');
+      const backdropEl = document.getElementById('backdrop');
+      const drawerEl = document.getElementById('drawer');
+      const resizeEdgeEl = document.getElementById('resizeEdge');
+      const contextBadgeEl = document.getElementById('contextBadge');
+      const closeBtnEl = document.getElementById('closeBtn');
+      const chatMessagesEl = document.getElementById('chatMessages');
+      const chatFormEl = document.getElementById('chatForm');
+      const chatInputEl = document.getElementById('chatInput');
+      const downloadBtnEl = document.getElementById('downloadBtn');
+      const toastEl = document.getElementById('toast');
+
+      let activeIndex = 0;
+      let menuIndex = 0;
+      let isOpen = false;
+      let savedWidth = readSavedWidth();
+      let toastTimer = null;
+
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.add('is-visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('is-visible');
+        }, 2000);
+      }
+
+      function applyDrawerWidth(w) {
+        const clamped = clampWidth(w);
+        drawerEl.style.width = clamped + 'px';
+        return clamped;
+      }
+
+      function openDrawer() {
+        isOpen = true;
+        applyDrawerWidth(savedWidth);
+        drawerEl.classList.remove('no-transition');
+        backdropEl.classList.remove('no-transition');
+        drawerEl.style.transform = '';
+        backdropEl.style.opacity = '';
+        drawerEl.classList.add('is-open');
+        drawerEl.setAttribute('aria-hidden', 'false');
+        backdropEl.classList.add('is-open');
+        rightEdgeZoneEl.classList.add('is-disabled');
+      }
+
+      function closeDrawer() {
+        isOpen = false;
+        drawerEl.classList.remove('no-transition');
+        backdropEl.classList.remove('no-transition');
+        drawerEl.style.transform = '';
+        backdropEl.style.opacity = '';
+        drawerEl.classList.remove('is-open');
+        drawerEl.setAttribute('aria-hidden', 'true');
+        backdropEl.classList.remove('is-open');
+        rightEdgeZoneEl.classList.remove('is-disabled');
+      }
+
+      function toggleDrawer() {
+        if (isOpen) closeDrawer();
+        else openDrawer();
+      }
+
+      // ==================== 4. VOKABELLISTE + LONG-PRESS / RECHTSKLICK ====================
+      let longPressTimer = null;
+      let longPressOrigin = null;
+      let suppressNextClick = false;
+
+      function openVocabMenu(idx, clientX, clientY) {
+        menuIndex = idx;
+        const item = VOCABULARY[idx];
+        vocabMenuTitleEl.textContent = item.word;
+        vocabMenuEl.classList.add('is-open');
+        vocabMenuEl.setAttribute('aria-hidden', 'false');
+
+        // Position sicher innerhalb des Viewports halten
+        const menuRect = vocabMenuEl.getBoundingClientRect();
+        const pad = 12;
+        const left = Math.max(pad, Math.min(window.innerWidth - menuRect.width - pad, clientX));
+        const top = Math.max(pad, Math.min(window.innerHeight - menuRect.height - pad, clientY));
+        vocabMenuEl.style.left = left + 'px';
+        vocabMenuEl.style.top = top + 'px';
+      }
+
+      function closeVocabMenu() {
+        vocabMenuEl.classList.remove('is-open');
+        vocabMenuEl.setAttribute('aria-hidden', 'true');
+      }
+
+      function selectVocab(idx) {
+        activeIndex = idx;
+        const item = VOCABULARY[idx];
+        contextBadgeEl.textContent = item.word;
+        chatInputEl.placeholder = 'Frage zu „' + item.word + '“ stellen …';
+        renderVocabList();
+      }
+
+      function copyTextToClipboard(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast('„' + text + '“ kopiert'),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast('„' + text + '“ kopiert');
+        } catch (_) {
+          showToast('Kopieren nicht möglich');
+        }
+      }
+
+      function renderVocabList() {
+        vocabListEl.innerHTML = VOCABULARY.map((item, idx) => {
+          const selectedClass = idx === activeIndex ? 'is-selected' : '';
+          return (
+            '<article class="vocab-item ' + selectedClass + '" data-index="' + idx + '">' +
+              '<div class="vocab-left">' +
+                '<div class="vocab-head">' +
+                  '<span class="vocab-word">' + item.word + '</span>' +
+                  '<span class="vocab-ipa">' + item.ipa + '</span>' +
+                  '<span class="vocab-pos">' + item.pos + '</span>' +
+                '</div>' +
+                '<p class="vocab-de">' + item.de + '</p>' +
+              '</div>' +
+              '<span class="vocab-status">Aktiv</span>' +
+            '</article>'
+          );
+        }).join('');
+
+        vocabListEl.querySelectorAll('.vocab-item').forEach((el) => {
+          const idx = Number(el.dataset.index);
+
+          // Normaler Klick -> Kontext wählen
+          el.addEventListener('click', () => {
+            if (suppressNextClick) {
+              suppressNextClick = false;
+              return;
+            }
+            // Falls der Nutzer gerade Text markiert hat, Klick ignorieren
+            const sel = window.getSelection ? window.getSelection().toString() : '';
+            if (sel && sel.length > 0) return;
+
+            selectVocab(idx);
+          });
+
+          // Rechtsklick -> Kontextmenü
+          el.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            selectVocab(idx);
+            openVocabMenu(idx, e.clientX, e.clientY);
+          });
+
+          // Long-Press (ca. 400ms auf Maus & Touch) -> Kontextmenü
+          el.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            clearTimeout(longPressTimer);
+            longPressOrigin = { x: e.clientX, y: e.clientY };
+
+            longPressTimer = setTimeout(() => {
+              suppressNextClick = true;
+              selectVocab(idx);
+              openVocabMenu(idx, e.clientX, e.clientY);
+            }, 400);
+          });
+
+          el.addEventListener('pointermove', (e) => {
+            if (!longPressTimer || !longPressOrigin) return;
+            const dist = Math.hypot(e.clientX - longPressOrigin.x, e.clientY - longPressOrigin.y);
+            if (dist > 8) {
+              clearTimeout(longPressTimer);
+              longPressTimer = null;
+            }
+          });
+
+          const cancelLongPress = () => {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+          };
+          el.addEventListener('pointerup', cancelLongPress);
+          el.addEventListener('pointercancel', cancelLongPress);
+        });
+      }
+
+      // Aktionen im Vokabel-Kontextmenü
+      vocabMenuEl.querySelectorAll('.vocab-menu-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const action = btn.dataset.action;
+          const item = VOCABULARY[menuIndex];
+          closeVocabMenu();
+
+          if (action === 'copy') {
+            copyTextToClipboard(item.word);
+            return;
+          }
+
+          selectVocab(menuIndex);
+          openDrawer();
+
+          if (action === 'explain') {
+            sendChatPrompt('Erkläre mir „' + item.word + '“ kurz im Kontext.');
+          } else if (action === 'example') {
+            sendChatPrompt('Beispielsatz');
+          } else if (action === 'mnemonic') {
+            sendChatPrompt('Eselsbrücke');
+          }
+        });
+      });
+
+      // Menü schließen bei Klick außerhalb
+      document.addEventListener('pointerdown', (e) => {
+        if (!vocabMenuEl.classList.contains('is-open')) return;
+        if (!vocabMenuEl.contains(e.target)) {
+          closeVocabMenu();
+        }
+      });
+
+      // ==================== 5. AUSFAHREN AM RECHTEN RAND ====================
+      let rightPull = null;
+
+      rightEdgeZoneEl.addEventListener('pointerdown', (e) => {
+        if (isOpen) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        closeVocabMenu();
+        const w = applyDrawerWidth(savedWidth);
+        rightPull = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          lastX: e.clientX,
+          lastTime: performance.now(),
+          velocityX: 0,
+          width: w,
+          dragging: false,
+          tx: w
+        };
+
+        try {
+          rightEdgeZoneEl.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      });
+
+      rightEdgeZoneEl.addEventListener('pointermove', (e) => {
+        if (!rightPull || e.pointerId !== rightPull.pointerId) return;
+
+        const dx = e.clientX - rightPull.startX;
+        if (!rightPull.dragging && Math.abs(dx) > 4) {
+          rightPull.dragging = true;
+          document.body.classList.add('is-dragging', 'cursor-ew');
+          drawerEl.classList.add('no-transition');
+          backdropEl.classList.add('no-transition');
+        }
+        if (!rightPull.dragging) return;
+
+        const now = performance.now();
+        const dt = Math.max(1, now - rightPull.lastTime);
+        rightPull.velocityX = (e.clientX - rightPull.lastX) / dt;
+        rightPull.lastX = e.clientX;
+        rightPull.lastTime = now;
+
+        const tx = Math.max(0, Math.min(rightPull.width, rightPull.width + dx));
+        rightPull.tx = tx;
+        drawerEl.style.transform = 'translateX(' + tx + 'px)';
+        backdropEl.style.opacity = String(1 - tx / rightPull.width);
+      });
+
+      function finishRightPull(e) {
+        if (!rightPull || e.pointerId !== rightPull.pointerId) return;
+        const st = rightPull;
+        rightPull = null;
+
+        document.body.classList.remove('is-dragging', 'cursor-ew');
+        try {
+          if (rightEdgeZoneEl.hasPointerCapture(e.pointerId)) {
+            rightEdgeZoneEl.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+
+        if (!st.dragging) {
+          openDrawer();
+          return;
+        }
+
+        const pulledPx = st.width - st.tx;
+        if (pulledPx > 55 || st.velocityX < -0.35) {
+          openDrawer();
+        } else {
+          closeDrawer();
+        }
+      }
+
+      rightEdgeZoneEl.addEventListener('pointerup', finishRightPull);
+      rightEdgeZoneEl.addEventListener('pointercancel', finishRightPull);
+      rightEdgeZoneEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openDrawer();
+        }
+      });
+
+      // ==================== 6. SKALIEREN & ZUSCHIEBEN AN DER LINKEN KANTE ====================
+      let resizeDrag = null;
+
+      resizeEdgeEl.addEventListener('pointerdown', (e) => {
+        if (!isOpen) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.stopPropagation();
+
+        const currentW = drawerEl.getBoundingClientRect().width || clampWidth(savedWidth);
+        resizeDrag = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          lastX: e.clientX,
+          lastTime: performance.now(),
+          velocityX: 0,
+          startWidth: currentW,
+          widthBeforeDrag: savedWidth,
+          currentWidth: currentW,
+          tx: 0
+        };
+
+        resizeEdgeEl.classList.add('is-active');
+        document.body.classList.add('is-dragging', 'cursor-ew');
+        drawerEl.classList.add('no-transition');
+        backdropEl.classList.add('no-transition');
+
+        try {
+          resizeEdgeEl.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      });
+
+      resizeEdgeEl.addEventListener('pointermove', (e) => {
+        if (!resizeDrag || e.pointerId !== resizeDrag.pointerId) return;
+
+        const now = performance.now();
+        const dt = Math.max(1, now - resizeDrag.lastTime);
+        resizeDrag.velocityX = (e.clientX - resizeDrag.lastX) / dt;
+        resizeDrag.lastX = e.clientX;
+        resizeDrag.lastTime = now;
+
+        const dx = e.clientX - resizeDrag.startX;
+        const { minWidth, maxWidth } = getWidthBounds();
+        const targetW = resizeDrag.startWidth - dx;
+
+        if (targetW >= minWidth) {
+          resizeDrag.currentWidth = Math.min(maxWidth, targetW);
+          resizeDrag.tx = 0;
+          drawerEl.style.width = Math.round(resizeDrag.currentWidth) + 'px';
+          drawerEl.style.transform = 'translateX(0px)';
+          backdropEl.style.opacity = '1';
+        } else {
+          // Über Mindestbreite hinaus nach rechts -> 1:1 zuschieben
+          resizeDrag.currentWidth = minWidth;
+          resizeDrag.tx = Math.max(0, minWidth - targetW);
+          drawerEl.style.width = minWidth + 'px';
+          drawerEl.style.transform = 'translateX(' + resizeDrag.tx + 'px)';
+          backdropEl.style.opacity = String(Math.max(0, 1 - resizeDrag.tx / minWidth));
+        }
+      });
+
+      function finishResizeDrag(e) {
+        if (!resizeDrag || e.pointerId !== resizeDrag.pointerId) return;
+        const st = resizeDrag;
+        resizeDrag = null;
+
+        resizeEdgeEl.classList.remove('is-active');
+        document.body.classList.remove('is-dragging', 'cursor-ew');
+
+        try {
+          if (resizeEdgeEl.hasPointerCapture(e.pointerId)) {
+            resizeEdgeEl.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+
+        if (st.tx > 70 || (st.tx > 12 && st.velocityX > 0.4)) {
+          // Vorherige gültige Breite bewahren
+          savedWidth = st.widthBeforeDrag;
+          closeDrawer();
+        } else {
+          savedWidth = clampWidth(st.currentWidth);
+          writeSavedWidth(savedWidth);
+          openDrawer();
+        }
+      }
+
+      resizeEdgeEl.addEventListener('pointerup', finishResizeDrag);
+      resizeEdgeEl.addEventListener('pointercancel', finishResizeDrag);
+
+      // ==================== 7. DAUMEN-SWIPE ZUM REINSCHIEBEN ÜBERALL IM CHAT ====================
+      let swipeDrag = null;
+
+      drawerEl.addEventListener('pointerdown', (e) => {
+        if (!isOpen || resizeDrag) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target.closest('#resizeEdge')) return;
+
+        swipeDrag = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          lastX: e.clientX,
+          lastTime: performance.now(),
+          velocityX: 0,
+          engaged: false,
+          tx: 0,
+          width: drawerEl.getBoundingClientRect().width || clampWidth(savedWidth)
+        };
+      });
+
+      drawerEl.addEventListener('pointermove', (e) => {
+        if (!swipeDrag || e.pointerId !== swipeDrag.pointerId) return;
+
+        const dx = e.clientX - swipeDrag.startX;
+        const dy = e.clientY - swipeDrag.startY;
+
+        if (!swipeDrag.engaged) {
+          if (Math.hypot(dx, dy) < 12) return;
+          if (dx > 12 && Math.abs(dx) > Math.abs(dy)) {
+            swipeDrag.engaged = true;
+            document.body.classList.add('is-dragging');
+            drawerEl.classList.add('no-transition');
+            backdropEl.classList.add('no-transition');
+            try {
+              drawerEl.setPointerCapture(e.pointerId);
+            } catch (_) {}
+          } else {
+            // Vertikales Scrollen oder Links-Bewegung -> Geste freigeben
+            swipeDrag = null;
+            return;
+          }
+        }
+
+        const now = performance.now();
+        const dt = Math.max(1, now - swipeDrag.lastTime);
+        swipeDrag.velocityX = (e.clientX - swipeDrag.lastX) / dt;
+        swipeDrag.lastX = e.clientX;
+        swipeDrag.lastTime = now;
+
+        const tx = Math.max(0, Math.min(swipeDrag.width, dx));
+        swipeDrag.tx = tx;
+        drawerEl.style.transform = 'translateX(' + tx + 'px)';
+        backdropEl.style.opacity = String(Math.max(0, 1 - tx / swipeDrag.width));
+      });
+
+      function finishSwipeDrag(e) {
+        if (!swipeDrag || e.pointerId !== swipeDrag.pointerId) return;
+        const st = swipeDrag;
+        swipeDrag = null;
+
+        if (!st.engaged) return;
+
+        document.body.classList.remove('is-dragging');
+        try {
+          if (drawerEl.hasPointerCapture(e.pointerId)) {
+            drawerEl.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+
+        if (st.tx > 80 || st.velocityX > 0.4) {
+          closeDrawer();
+        } else {
+          openDrawer();
+        }
+      }
+
+      drawerEl.addEventListener('pointerup', finishSwipeDrag);
+      drawerEl.addEventListener('pointercancel', finishSwipeDrag);
+
+      // ==================== 8. SHORTCUTS, BACKDROP & RESIZE ====================
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+          e.preventDefault();
+          toggleDrawer();
+          if (isOpen) setTimeout(() => chatInputEl.focus(), 180);
+        } else if (e.key === 'Escape') {
+          if (vocabMenuEl.classList.contains('is-open')) {
+            closeVocabMenu();
+          } else if (isOpen) {
+            closeDrawer();
+          }
+        }
+      });
+
+      closeBtnEl.addEventListener('click', closeDrawer);
+      backdropEl.addEventListener('click', closeDrawer);
+
+      window.addEventListener('resize', () => {
+        if (isOpen && !resizeDrag) {
+          applyDrawerWidth(savedWidth);
+        }
+      });
+
+      // ==================== 9. CHAT-NACHRICHTEN & CHIPS ====================
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function appendMessage(role, text, quote) {
+        const row = document.createElement('div');
+        row.className = 'msg-row ' + role;
+
+        const bubble = document.createElement('div');
+        bubble.className = 'msg-bubble';
+
+        if (role === 'user') {
+          bubble.textContent = text;
+        } else {
+          let html = '<p>' + escapeHtml(text) + '</p>';
+          if (quote) {
+            html += '<blockquote>' + escapeHtml(quote) + '</blockquote>';
+          }
+          bubble.innerHTML = html;
+        }
+
+        row.appendChild(bubble);
+        chatMessagesEl.appendChild(row);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+
+      function buildTutorReply(query) {
+        const item = VOCABULARY[activeIndex];
+        const q = query.toLowerCase();
+
+        if (q.includes('beispiel') || q.includes('satz')) {
+          return {
+            text: 'Beispielsatz für „' + item.word + '“ (' + item.de + '):',
+            quote: item.exampleEn + ' — ' + item.exampleDe
+          };
+        }
+        if (q.includes('eselsbrücke') || q.includes('merk')) {
+          return {
+            text: 'Eselsbrücke für „' + item.word + '“: ' + item.mnemonic,
+            quote: null
+          };
+        }
+        if (q.includes('unterschied') || q.includes('synonym')) {
+          return {
+            text: 'Abgrenzung zu „' + item.word + '“: ' + item.diff,
+            quote: null
+          };
+        }
+        return {
+          text: '„' + item.word + '“ (' + item.ipa + ', ' + item.pos + ') bedeutet „' + item.de + '“. ' + item.diff,
+          quote: item.exampleEn
+        };
+      }
+
+      function sendChatPrompt(text) {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+
+        appendMessage('user', trimmed);
+        chatInputEl.value = '';
+
+        setTimeout(() => {
+          const reply = buildTutorReply(trimmed);
+          appendMessage('tutor', reply.text, reply.quote);
+        }, 180);
+      }
+
+      chatFormEl.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendChatPrompt(chatInputEl.value);
+      });
+
+      document.querySelectorAll('.chip-btn').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          sendChatPrompt(chip.dataset.chip);
+        });
+      });
+
+      // ==================== 10. HTML DOWNLOAD ====================
+      downloadBtnEl.addEventListener('click', () => {
+        try {
+          const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'index-os-kurschat.html';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('index-os-kurschat.html heruntergeladen');
+        } catch (_) {
+          showToast('Download in dieser Vorschau nicht möglich');
+        }
+      });
+
+      // ==================== 11. INITIALISIERUNG ====================
+      applyDrawerWidth(savedWidth);
+      renderVocabList();
+
+      const initial = VOCABULARY[0];
+      appendMessage('user', 'Wann benutze ich „' + initial.word + '“ statt „cancel“?');
+      appendMessage(
+        'tutor',
+        initial.diff,
+        initial.exampleEn + ' — ' + initial.exampleDe
+      );
+    })();
+  </script>
+</body>
+</html>

@@ -25,13 +25,38 @@ import {
   getLogicalYesterdayKey,
   reconcileFairStreak,
   recordStreakActivity,
+  buildStreakCalendarSnapshot,
   STREAK_MIN_ACTIONS_PER_DAY,
   findJsonTextMatches,
   parseValidStreakCount,
 } from './streak-service.js';
 import { createSegmentedSlider } from './segmented-slider.js';
+import {
+  normalizeHapticLevel,
+  setHapticLevel,
+  triggerHaptic,
+  installGlobalHaptics,
+} from './haptics-service.js';
+import {
+  MAX_RETRIEVAL_SEC,
+  clampRetrievalSec,
+  calcMedianSec,
+  loadTempoSamples,
+  recordTempoSample,
+  suggestFsrsRating,
+  evaluatePassiveActiveTransition,
+  getWordScaleClass,
+  formatTempoDisplay,
+} from './retrieval-tempo.js';
+import { createVisualFeedbackController } from './visual-feedback-mode.js';
 import { defaultSchedulerService } from './fsrs-scheduler.js';
 import { createFsrsOptimizerController } from './fsrs-optimizer.js';
+import {
+  initFsrsReviewLog,
+  appendFsrsReviewLog,
+  getCachedFsrsReviewLogs,
+  getFsrsReviewLogCountSync,
+} from './fsrs-review-log.js';
 import {
   getEffectiveLevel,
   isCardDueToday,
@@ -39,6 +64,14 @@ import {
   selectSweetSpotDailyPackage,
   planDailyNewWordsForDate,
 } from './sweet-spot.js';
+import {
+  resolveScaffoldStage,
+  buildLetterScaffold,
+  evaluateTipRatingPolicy,
+  isOutcomeLockedByTips,
+  needsProblemWordReanchor,
+  buildOfflineReanchorSentence,
+} from './retrieval-scaffolding.js';
 import { getSynonymBranch, getWordSynonymsList, explainSynonymNuancesWithAi } from './synonym-branches.js';
 import { FRENCH_ABITUR_SEED_CARDS } from './french-abitur-data.js';
 import {
@@ -107,12 +140,29 @@ import {
 import { createGrammarSubmissionsUi } from './grammar-submissions.js';
 import { createGrammarChaptersUi } from './grammar-chapters.js';
 import { createGrammarVaultUi } from './grammar-vault.js';
+import { createGrammarCompassUi } from './grammar-compass.js';
 import {
   renderClickableExampleHtml,
   installExampleWordPopover,
   closeExampleWordPopover,
 } from './example-translator.js';
 import { createDailyDoseOverlay } from './daily-dose-overlay.js';
+import {
+  buildWidgetPayload,
+  pushWidgetPayloadToAndroid,
+  resolveWidgetThemeFromAppearance,
+  WIDGET_TONE_PRESETS,
+} from './widget-bridge.js';
+import {
+  DEFAULT_TIP_SHORTCUT,
+  normalizeTipShortcut,
+  captureShortcutFromEvent,
+  describeTipShortcutConflict,
+  isEditableKeyboardTarget,
+  isImeOrSystemKeyboardEvent,
+  matchesTipShortcut,
+  installFullKeyboardSupportObserver,
+} from './keyboard-compat.js';
 
 let grammarRules = [];
 let grammarChapters = [];
@@ -150,11 +200,72 @@ const DEFAULT_SETTINGS = {
   micMode: false,
   dailyFolderId: 'ALL',
   theme: 'light',
+  haptics: 'soft',
   nativeLang: DEFAULT_NATIVE_LANG,
   activeLanguages: ['en', 'fr'],
   customLanguages: [],
   onboardingCompleted: false,
+  fsrsPassiveRetention: 0.85,
+  fsrsActiveRetention: 0.92,
+  dailyTimeBudgetMinutes: 0,
+  tipShortcutKey: { ...DEFAULT_TIP_SHORTCUT },
 };
+
+function getScopeRetentionSettings() {
+  const passive = Number(state?.settings?.fsrsPassiveRetention);
+  const active = Number(state?.settings?.fsrsActiveRetention);
+  return {
+    passive: Number.isFinite(passive) ? Math.max(0.8, Math.min(0.95, passive)) : 0.85,
+    active: Number.isFinite(active) ? Math.max(0.82, Math.min(0.96, active)) : 0.92,
+  };
+}
+
+let dailyRatingAnimating = false;
+let dailyNextCardEnterAnim = false;
+
+function shouldSkipDailyCardMotion() {
+  if (typeof document === 'undefined') return true;
+  if (document.documentElement?.getAttribute('data-theme') === 'eink') return true;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return true;
+  }
+  return false;
+}
+
+function animateAndRateDailyCard(wordId, rating, sourceMode = null) {
+  if (dailyRatingAnimating) return;
+  if (isOutcomeLockedByTips(rating, ui.dailyTipRatingPolicy)) {
+    showToast(ui.dailyTipRatingPolicy?.capNotice || 'Mit Tipp ist „Einfach“ gesperrt');
+    return;
+  }
+  const sceneEl = document.getElementById('daily-active-scene');
+  if (!sceneEl || shouldSkipDailyCardMotion()) {
+    rateDailyCard(wordId, rating, sourceMode);
+    return;
+  }
+  const metaMap = {
+    again: { label: '↓ Nochmal', fly: 'is-fly-again' },
+    hard: { label: '← Schwer', fly: 'is-fly-hard' },
+    good: { label: '→ Gut', fly: 'is-fly-good' },
+    perfect: { label: '↑ Einfach', fly: 'is-fly-easy' },
+    easy: { label: '↑ Einfach', fly: 'is-fly-easy' },
+  };
+  const meta = metaMap[rating] || metaMap.good;
+  const badgeEl = document.getElementById('swipe-preview-badge');
+  dailyRatingAnimating = true;
+  if (badgeEl) {
+    badgeEl.dataset.rating = rating === 'easy' ? 'perfect' : rating;
+    badgeEl.textContent = meta.label;
+    badgeEl.classList.add('is-visible');
+  }
+  sceneEl.classList.remove('is-card-entering', 'is-fly-again', 'is-fly-hard', 'is-fly-good', 'is-fly-easy');
+  sceneEl.classList.add(meta.fly);
+  setTimeout(() => {
+    dailyRatingAnimating = false;
+    dailyNextCardEnterAnim = true;
+    rateDailyCard(wordId, rating, sourceMode);
+  }, 145);
+}
 
 function addDaysToToday(days = 1) {
   const d = new Date();
@@ -232,7 +343,17 @@ function buildDailyDeckIds(
     lightQuota: lQuota,
     todayKey: getTodayKey(),
     prioritizeLearning,
+    enableOverloadGuard: true,
+    dailyMinutesBudget: Number(state.settings?.dailyTimeBudgetMinutes || 0),
+    getRetrievability: (card, now) => defaultSchedulerService.getRetrievability(card, now),
+    dedupeByLemma: true,
   });
+  if (typeof ui !== 'undefined' && ui) {
+    ui.lastDeckGuardMeta = {
+      overloadGuard: pkg.overloadGuard || null,
+      gentleReturn: pkg.gentleReturn || null,
+    };
+  }
   return pkg.ids;
 }
 
@@ -280,8 +401,11 @@ let softcodeDefaultSettings = { ...DEFAULT_SETTINGS };
 let state = loadState();
 let ui = {
   rootMode: 'vocab', // 'vocab' | 'grammar'
-  grammarSection: 'overview', // 'overview' | 'quickcheck' | 'vault' | 'chapters'
+  grammarSection: 'home', // 'home' | 'overview' | 'quickcheck' | 'vault' | 'chapters' | 'compass'
+  abiturSection: 'tasks', // 'tasks' | 'oral' | 'upgrade'
   activeTab: 'loop',
+  dailyScaffoldSyllableUsed: false,
+  dailyTipRatingPolicy: evaluateTipRatingPolicy(),
   dailyEngineMode: 'classic',
   lastTodayView: 'loop',
   lastLearnView: 'manager',
@@ -324,7 +448,28 @@ let ui = {
   cardMoreMenuOpen: false,
   cardShownForId: null,
   cardShownAtMs: 0,
+  cardFrozenElapsedSec: null,
+  cardIgnoreTempo: false,
+  vocabFocusMode: false,
+  dailyExtrasOpen: false,
+  dailyScaffoldTips: 0,
+  lastDeckGuardMeta: null,
 };
+
+let dailyTempoTickerId = null;
+function stopDailyTempoTicker() {
+  if (dailyTempoTickerId) {
+    clearInterval(dailyTempoTickerId);
+    dailyTempoTickerId = null;
+  }
+}
+
+function getDailyElapsedSec() {
+  if (ui.cardFrozenElapsedSec !== null) return ui.cardFrozenElapsedSec;
+  if (!ui.cardShownAtMs) return 0;
+  const raw = (Date.now() - ui.cardShownAtMs) / 1000;
+  return Math.min(MAX_RETRIEVAL_SEC, Math.max(0, Math.round(raw * 10) / 10));
+}
 
 function getFreshState() {
   return {
@@ -997,6 +1142,32 @@ function getWidgetDailyWordsSnapshot() {
   };
 }
 
+function pushUnifiedWidgetPayload() {
+  if (typeof window === 'undefined' || !window.AndroidWidget) return false;
+  try {
+    const unified = getUnifiedStreakSnapshot();
+    const todayKey = getTodayKey();
+    const appearance = getWidgetAppearance();
+    const glassTheme = resolveWidgetThemeFromAppearance(appearance);
+    const cards = getAllVocab();
+    const payload = buildWidgetPayload(
+      cards,
+      {
+        streak: unified.streakDays,
+        today: unified.reviewedToday,
+        goal: unified.dailyGoal,
+        securedToday: unified.completedToday,
+        securedDate: unified.completedToday ? todayKey : '',
+      },
+      glassTheme,
+      { progressById: state.progress || {} }
+    );
+    return pushWidgetPayloadToAndroid(payload, window);
+  } catch {
+    return false;
+  }
+}
+
 let toastTimer = null;
 function showToast(message) {
   const el = document.getElementById('app-toast');
@@ -1255,15 +1426,19 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
           : 'card');
 
   const prevLog = Array.isArray(prev.reviewLog) ? prev.reviewLog : [];
-  const promoteToActive =
-    (rating === 'good' || rating === 'easy' || rating === 'perfect') &&
-    (mode === 'cloze' || mode === 'de-en' || prev.vocabScope === 'active');
-  const nextScope = promoteToActive ? 'active' : prev.vocabScope || 'passive';
+  const wasTempoIgnored = Boolean(ui.cardIgnoreTempo);
+  const elapsedSec = clampRetrievalSec(getDailyElapsedSec());
+  stopDailyTempoTicker();
 
   const fsrsRating = mapUiRatingToFsrs(rating);
   const prevFsrsCard = getFsrsCardFromProgress(prev, vocab);
-  const durationMs = ui.cardShownAtMs ? Math.max(0, Math.min(600000, Date.now() - ui.cardShownAtMs)) : 0;
+  const durationMs = wasTempoIgnored
+    ? 0
+    : ui.cardShownAtMs
+      ? Math.max(0, Math.min(600000, Math.round(elapsedSec * 1000)))
+      : 0;
 
+  const prevScope = prev.vocabScope === 'active' ? 'active' : 'passive';
   const { card: nextFsrsCard, log: fsrsLog } = defaultSchedulerService.reviewCard(
     prevFsrsCard,
     fsrsRating,
@@ -1271,8 +1446,50 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
       now: nowDate,
       duration_ms: durationMs,
       deck_id: getDeckIdForVocab(vocab),
+      vocab_scope: prevScope,
+      scopeRetention: getScopeRetentionSettings(),
     }
   );
+
+  let medianSec = calcMedianSec(loadTempoSamples());
+  if (!wasTempoIgnored) {
+    const tempoRes = recordTempoSample(elapsedSec);
+    medianSec = tempoRes.medianSec;
+  }
+
+  const transition = evaluatePassiveActiveTransition(prev.vocabScope || 'passive', {
+    rating,
+    stabilityDays: Number(nextFsrsCard.stability || 0),
+    reps: Number(nextFsrsCard.reps || 0),
+    intervalDays: Number(nextFsrsCard.scheduled_days || 0),
+    elapsedSec,
+    medianSec,
+    ignored: wasTempoIgnored,
+  });
+
+  const promoteByMode =
+    (rating === 'good' || rating === 'easy' || rating === 'perfect') &&
+    (mode === 'cloze' || mode === 'de-en');
+  const nextScope =
+    rating === 'again'
+      ? transition.nextScope
+      : promoteByMode || transition.nextScope === 'active'
+        ? 'active'
+        : 'passive';
+
+  if (rating === 'again') {
+    triggerHaptic('warning');
+  } else if (rating === 'hard') {
+    triggerHaptic('tap');
+  } else {
+    triggerHaptic('success');
+  }
+
+  if (transition.promoted && vocab) {
+    showToast(`„${vocab.word}“ stabil & schnell — automatisch auf Aktiv (DE → Ziel) umgestellt`);
+  } else if (transition.demoted && vocab) {
+    showToast(`„${vocab.word}“ zurück auf Passiv-Abfrage gestellt`);
+  }
 
   const nextDueAt = nextFsrsCard.due.slice(0, 10);
   const isMastered =
@@ -1295,9 +1512,10 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
     lapses: nextFsrsCard.lapses,
     nextDueAt,
     lastReviewed: nextFsrsCard.last_review || now,
+    lastRetrievalSec: wasTempoIgnored ? null : elapsedSec,
     timesSeen: (prev.timesSeen || 0) + 1,
     timesAgain: rating === 'again' ? (prev.timesAgain || 0) + 1 : prev.timesAgain || 0,
-    vocabScope: rating === 'again' ? prev.vocabScope || 'passive' : nextScope,
+    vocabScope: nextScope,
     fsrs: nextFsrsCard,
     reviewLog: [
       ...prevLog,
@@ -1306,6 +1524,7 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
         at: now,
         outcome,
         mode,
+        elapsedSec: wasTempoIgnored ? null : elapsedSec,
         nextDueAt,
       },
     ].slice(-100),
@@ -1331,6 +1550,8 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
 
   ui.cardShownForId = null;
   ui.cardShownAtMs = 0;
+  ui.cardFrozenElapsedSec = null;
+  ui.cardIgnoreTempo = false;
   if (isFirstLearningContact && vocab && typeof recordLearnedWordOnCalendar === 'function') {
     recordLearnedWordOnCalendar({
       id: vocab.id,
@@ -1341,6 +1562,12 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
       dateKey: getTodayKey(),
     });
   }
+  appendFsrsReviewLog({
+    ...fsrsLog,
+    cardId: wordId,
+    vocabScope: nextScope,
+    source: 'daily',
+  }).catch(() => {});
   bumpStreak();
   if (typeof fsrsOptimizerController !== 'undefined') {
     fsrsOptimizerController.notifyReviewRecorded();
@@ -1860,6 +2087,17 @@ function syncAppearanceSettingsUi() {
     prevPill.style.backgroundColor = tCfg.accent;
     prevPill.style.color = getReadableOnAccent(tCfg.accent);
   }
+
+  // Sync Haptics settings UI
+  const hapticLevel = normalizeHapticLevel(state.settings.haptics);
+  setHapticLevel(hapticLevel);
+  const hapticsChk = document.getElementById('setting-haptics-enabled');
+  if (hapticsChk) hapticsChk.checked = hapticLevel !== 'off';
+  document.querySelectorAll('#haptics-level-group .haptics-seg-btn').forEach((btn) => {
+    const isSel = btn.dataset.hapticLevel === hapticLevel;
+    btn.classList.toggle('active', isSel);
+    btn.setAttribute('aria-checked', isSel ? 'true' : 'false');
+  });
 }
 
 // ============================================================================
@@ -1973,14 +2211,17 @@ function renderHeaderStats() {
   const streakStatusEl = document.getElementById('streak-status-label');
   if (streakStatusEl) {
     streakStatusEl.textContent = unified.completedToday
-      ? '· Heute erledigt ✓'
-      : '· Heute noch offen';
+      ? ', heute erledigt'
+      : ', heute noch offen';
   }
   if (streakChipEl) {
+    const isStreakActive = ui.rootMode === 'vocab' && ui.activeTab === 'streak';
     streakChipEl.classList.toggle('is-secured', unified.completedToday);
+    streakChipEl.classList.toggle('active', isStreakActive);
+    streakChipEl.setAttribute('aria-current', isStreakActive ? 'page' : 'false');
     streakChipEl.title = unified.completedToday
-      ? `Heute erledigt ✓ (${streakCount} ${streakCount === 1 ? 'Tag' : 'Tage'} · ${unified.reviewedToday} Lern-Aktion(en) heute)`
-      : `Noch 1 Lern-Aktion (Vokabel, Grammatik oder Reader) für heute offen`;
+      ? `Lernserie: ${streakCount} ${streakCount === 1 ? 'Tag' : 'Tage'}, heute erledigt`
+      : `Lernserie: ${streakCount} ${streakCount === 1 ? 'Tag' : 'Tage'}, heute noch offen`;
   }
   if (typeof window !== 'undefined' && window.AndroidWidget && vocab.length > 0) {
     try {
@@ -1999,6 +2240,7 @@ function renderHeaderStats() {
       } else if (typeof window.AndroidWidget.syncStreakState === 'function') {
         window.AndroidWidget.syncStreakState(streakCount, unified.completedToday, unified.remainingCards);
       }
+      pushUnifiedWidgetPayload();
     } catch {
       // ignore bridge errors
     }
@@ -2008,19 +2250,32 @@ function renderHeaderStats() {
   const isGrammarRoot = ui.rootMode === 'grammar';
   document.getElementById('root-view-vocab')?.classList.toggle('hidden', isGrammarRoot);
   document.getElementById('root-view-grammar')?.classList.toggle('hidden', !isGrammarRoot);
-  document.querySelector('.nav-tabs')?.classList.toggle('hidden', isGrammarRoot);
+  document.getElementById('vocab-sidebar-nav')?.classList.toggle('hidden', isGrammarRoot);
+  document.getElementById('grammar-sidebar-nav')?.classList.toggle('hidden', !isGrammarRoot);
+  const sidebarSectionLabel = document.getElementById('sidebar-section-label');
+  if (sidebarSectionLabel) {
+    sidebarSectionLabel.textContent = isGrammarRoot ? 'Grammatik' : 'Vokabeln';
+  }
+  const mobileWorldBtn = document.getElementById('mobile-world-toggle-btn');
+  const mobileWorldLbl = document.getElementById('mobile-world-toggle-label');
+  if (mobileWorldBtn) mobileWorldBtn.classList.toggle('is-grammar', isGrammarRoot);
+  if (mobileWorldLbl) mobileWorldLbl.textContent = isGrammarRoot ? 'Grammatik' : 'Vokabeln';
   rootModeSlider?.setValue(isGrammarRoot ? 'grammar' : 'vocab', {
     emit: false,
     tone: isGrammarRoot ? 'grammar' : 'vocab',
   });
-  grammarBottomSlider?.setValue(ui.grammarSection || 'overview', { emit: false });
+  const activeGrammarSec = ui.grammarSection || 'home';
+  grammarBottomSlider?.setValue(activeGrammarSec, { emit: false });
+  document.querySelectorAll('#grammar-sidebar-nav .sidebar-nav-item[data-grammar-section]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.grammarSection === activeGrammarSec);
+  });
 
   // Active 5-tab state + sub-navigation mapping
   const mainTab = resolveMainTab(ui.activeTab, ui.dailyEngineMode);
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === mainTab);
   });
-  ['daily', 'triage', 'folders', 'manager', 'reader', 'loop', 'podcast', 'abitur', 'feed'].forEach((tab) => {
+  ['daily', 'triage', 'folders', 'manager', 'reader', 'loop', 'podcast', 'abitur', 'feed', 'streak'].forEach((tab) => {
     document.getElementById(`view-${tab}`)?.classList.toggle('hidden', ui.activeTab !== tab);
   });
 
@@ -2485,14 +2740,21 @@ function renderDailyStage() {
     `;
   }
 
-  if (!ui.isFlipped || ui.cardShownForId !== vocab.id) {
+  if (ui.cardShownForId !== vocab.id) {
     ui.cardShownForId = vocab.id;
     ui.cardShownAtMs = Date.now();
+    ui.cardFrozenElapsedSec = null;
+    ui.cardIgnoreTempo = false;
+    ui.dailyExtrasOpen = false;
+    ui.dailyScaffoldTips = 0;
+    ui.dailyScaffoldSyllableUsed = false;
   }
   const prevProg = state.progress[vocab.id];
   const prevFsrsCard = getFsrsCardFromProgress(prevProg, vocab);
   const fsrsPreview = defaultSchedulerService.previewCard(prevFsrsCard, {
     deck_id: getDeckIdForVocab(vocab),
+    vocab_scope: prevProg?.vocabScope === 'active' ? 'active' : 'passive',
+    scopeRetention: getScopeRetentionSettings(),
   });
   const fmtFsrsInterval = (item) => {
     const mins = Math.round(item.intervalMs / 60000);
@@ -2511,11 +2773,17 @@ function renderDailyStage() {
     prevFsrsCard.leech_hint || defaultSchedulerService.config.leech?.hint || '';
 
   const isReQueuedCard = (deck?.reQueuedIds || []).includes(vocab.id);
+  const isActiveScope = prevProg?.vocabScope === 'active';
   const isCloze = !!state.settings.clozeMode;
-  const isReverse = !isCloze && !!state.settings.reverseDirection;
+  const isReverse = !isCloze && (!!state.settings.reverseDirection || isActiveScope);
   const isListeningHidden =
     !isCloze && !isReverse && !!state.settings.listeningMode && !ui.listeningRevealed;
-  const isActiveScope = prevProg?.vocabScope === 'active';
+  const dailyMedianSec = calcMedianSec(loadTempoSamples());
+  const dailyElapsedSec = getDailyElapsedSec();
+  const dailySuggestedRating = ui.isFlipped
+    ? suggestFsrsRating(dailyElapsedSec, dailyMedianSec, ui.cardIgnoreTempo)
+    : null;
+  const frontWordScaleClass = getWordScaleClass(isReverse ? vocab.translation : vocab.word);
   const reviewLog = Array.isArray(prevProg?.reviewLog) ? prevProg.reviewLog : [];
   const recentLogText =
     reviewLog.length > 0
@@ -2551,50 +2819,80 @@ function renderDailyStage() {
   const effLevel = getEffectiveLevel(vocab);
   const isDueReviewCard = prevProg?.status === 'learning' || Number(prevProg?.timesSeen || 0) > 0;
 
+  const enterAnimClass = dailyNextCardEnterAnim && !shouldSkipDailyCardMotion() ? 'is-card-entering' : '';
+  dailyNextCardEnterAnim = false;
+
+  const dailyGuardBannerText =
+    ui.lastDeckGuardMeta?.gentleReturn?.isGentleReturn && ui.lastDeckGuardMeta?.gentleReturn?.calmHeadline
+      ? ui.lastDeckGuardMeta.gentleReturn.calmHeadline
+      : ui.lastDeckGuardMeta?.overloadGuard?.throttled && ui.lastDeckGuardMeta?.overloadGuard?.message
+        ? ui.lastDeckGuardMeta.overloadGuard.message
+        : '';
+
+  const dailyScaffoldStage = resolveScaffoldStage({
+    fsrs: prevFsrsCard,
+    repetitions: Number(prevProg?.repetitions || 0),
+    timesAgain: Number(prevProg?.timesAgain || 0),
+  });
+  const dailyCueTarget = isReverse || isCloze ? vocab.word : vocab.translation;
+  const showAutoDailyScaffold = isReverse || isCloze || ui.dailyScaffoldTips > 0;
+  const dailyScaffold = showAutoDailyScaffold
+    ? buildLetterScaffold(dailyCueTarget, dailyScaffoldStage, ui.dailyScaffoldTips)
+    : buildLetterScaffold(dailyCueTarget, 'free', 0);
+  const dailyTipPolicy = evaluateTipRatingPolicy({
+    tipsUsed: ui.dailyScaffoldTips,
+    syllableUsed: ui.dailyScaffoldSyllableUsed,
+    totalLetters: dailyScaffold.totalLetters,
+    baseSuggestion: dailySuggestedRating,
+  });
+  ui.dailyTipRatingPolicy = dailyTipPolicy;
+  const dailyEffectiveSuggestion = ui.isFlipped ? dailyTipPolicy.adjustedSuggestion : null;
+  const dailyGoodLocked = isOutcomeLockedByTips('good', dailyTipPolicy);
+  const dailyEasyLocked = isOutcomeLockedByTips('easy', dailyTipPolicy);
+  const dailyScaffoldWordsHtml =
+    Array.isArray(dailyScaffold.words) && dailyScaffold.words.length > 0
+      ? dailyScaffold.words
+          .map((w) => `<span class="dl-scaffold-word">${escapeHtml(w.display)}</span>`)
+          .join('')
+      : `<span class="dl-scaffold-word">${escapeHtml(dailyScaffold.display)}</span>`;
+  const dailyNeedsReanchor = isLeechCard || needsProblemWordReanchor({
+    fsrs: prevFsrsCard,
+    reanchoredAtLapse: Number(prevProg?.reanchoredAtLapse || 0),
+    reanchoredAt: prevProg?.reanchoredAt || null,
+  });
+  const dailyExampleTeaser = vocab.example
+    ? String(vocab.example).replace(/\s+/g, ' ').trim().slice(0, 68)
+    : '';
+
   stage.innerHTML = `
-    <div class="flip-scene">
-      <div class="swipe-preview-badge" id="swipe-preview-badge" aria-hidden="true"></div>
-      <div class="flip-card ${ui.isFlipped ? 'flipped is-flipped-swipeable' : ''}" id="active-flashcard">
+    ${dailyGuardBannerText ? `<div class="qs-guard-banner" role="status">${escapeHtml(dailyGuardBannerText)}</div>` : ''}
+    <div class="daily-focus-card-wrap" id="daily-focus-card-wrap">
+      <div class="flip-scene ${enterAnimClass}" id="daily-active-scene">
+        <div class="swipe-preview-badge" id="swipe-preview-badge" aria-hidden="true"></div>
+        <div class="flip-card ${ui.isFlipped ? 'flipped is-flipped-swipeable' : ''}" id="active-flashcard">
         <!-- VORDERSEITE -->
         <div class="flip-face flip-front" id="card-front">
-          <div class="face-top">
-            <div class="btn-row">
-              <span class="badge-level ${escapeHtml(vocab.level)}">${escapeHtml(vocab.level)}</span>
-              ${
-                effLevel.isCognateUpgrade
-                  ? `<span class="cognate-upgrade-pill" title="Aus dem Deutschen leicht ableitbar · im Tages-Paket als A2–B1 eingestuft">${escapeHtml(
-                      vocab.level
-                    )} → B1</span>`
-                  : ''
-              }
-              <span class="muted" style="font-size:0.78rem;font-weight:600;letter-spacing:0.01em;">${
-                isDueReviewCard ? 'Wiederholung' : 'Neu'
-              }</span>
-              <span class="badge-pos" title="Ordner-Pfad">${escapeHtml(
-                getFolderById(getAllFolders(), vocab.folderId)?.name || 'Root'
+          <div class="face-top daily-clean-head">
+            <span class="dl-bento-meta-text">${escapeHtml(dirMeta.targetShort || vocab.language.toUpperCase())} · ${escapeHtml(vocab.level)}${
+              isReQueuedCard || isDueReviewCard ? ' · Wiederholung' : ''
+            }</span>
+            <div class="dl-bento-head-right">
+              <span
+                class="tempo-live-readout"
+                id="daily-tempo-readout"
+                title="${escapeHtml(formatTempoDisplay(dailyElapsedSec, dailyMedianSec, ui.cardIgnoreTempo))}"
+              >${escapeHtml(
+                ui.cardIgnoreTempo
+                  ? 'ohne Zeit'
+                  : `${Math.min(20, Math.max(0, Number(dailyElapsedSec) || 0)).toFixed(1)}s${dailyElapsedSec >= 20 ? '+' : ''}`
               )}</span>
-              ${
-                isActiveScope
-                  ? '<span class="requeue-pill" style="background:var(--emerald-soft);color:var(--emerald);">Aktiv</span>'
-                  : ''
-              }
-              ${
-                isReQueuedCard
-                  ? '<span class="requeue-pill">↻ Wiederholung dieser Runde</span>'
-                  : ''
-              }
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span class="muted">${
-                isCloze
-                  ? 'Satz-Einsetz-Übung'
-                  : isReverse
-                    ? escapeHtml(`${dirMeta.nativeShort} → ${dirMeta.targetShort}`)
-                    : isListeningHidden
-                      ? 'Hör-Modus'
-                      : 'Abfrage'
-              }</span>
-              <button type="button" class="icon-btn card-fs-toggle-btn" id="daily-card-front-fs-btn" title="Vollbild-Lernbox" aria-label="Vollbild umschalten">
+              <button
+                type="button"
+                class="dl-more-ghost-btn tempo-ignore-btn ${ui.cardIgnoreTempo ? 'is-ignored' : ''}"
+                id="daily-tempo-ignore-btn"
+                title="Diese Karte ohne Zeitwertung bewerten"
+              >${ui.cardIgnoreTempo ? 'Zeit an' : 'Zeit aus'}</button>
+              <button type="button" class="dl-more-ghost-btn card-fs-toggle-btn" id="daily-card-front-fs-btn" title="Vollbild umschalten" aria-label="Vollbild umschalten">
                 ${CARD_EXPAND_SVG}
               </button>
             </div>
@@ -2617,7 +2915,7 @@ function renderDailyStage() {
                      <div class="cloze-input-row">
                        <input type="text" id="cloze-answer-input" value="${escapeHtml(
                          ui.clozeInput
-                       )}" placeholder="Gesuchtes Wort eintippen..." autocomplete="off" />
+                       )}" placeholder="Gesuchtes Wort eintippen..." autocomplete="on" autocorrect="on" spellcheck="true" writingsuggestions="true" />
                        <button type="button" class="btn btn-primary btn-sm" id="cloze-check-btn">✓ Prüfen</button>
                      </div>
                      ${
@@ -2629,7 +2927,7 @@ function renderDailyStage() {
                      }
                    </div>`
                 : isReverse
-                  ? `<h2 class="word-display reverse-prompt">${escapeHtml(vocab.translation)}</h2>
+                  ? `<h2 class="word-display reverse-prompt ${frontWordScaleClass}">${escapeHtml(vocab.translation)}</h2>
                      <span class="reverse-pos-pill">${escapeHtml(vocab.pos)}</span>
                      <p class="muted" style="margin:0.45rem 0 0;font-size:0.8rem;">Wie heißt das Wort auf ${escapeHtml(
                        vocabMeta.nameDe
@@ -2640,7 +2938,7 @@ function renderDailyStage() {
                          <p class="listening-title">Erst hören, dann aufdecken</p>
                          <small class="muted">Schreibweise ist im Hör-Modus verdeckt<span class="kbd-only"> — drücke <kbd>A</kbd> zum Anhören</span></small>
                        </div>`
-                    : `<h2 class="word-display"${dirAttr}>${escapeHtml(vocab.word)}</h2>
+                    : `<h2 class="word-display ${frontWordScaleClass}"${dirAttr}>${escapeHtml(vocab.word)}</h2>
                        ${vocabIpa ? `<p class="word-phonetic">${escapeHtml(vocabIpa)}</p>` : ''}`
             }
             <div class="audio-btn-wrap">
@@ -2682,6 +2980,41 @@ function renderDailyStage() {
                 ? `<div class="context-cloze-box">„${maskTargetWord(vocab.example, vocab.word)}“</div>`
                 : ''
             }
+            <div class="dl-scaffold-bar" id="daily-scaffold-bar">
+              ${
+                dailyScaffold.visible && dailyScaffold.display
+                  ? `<div class="dl-scaffold-meta">
+                       <span class="dl-scaffold-stage">${escapeHtml(dailyScaffold.stageLabel)}</span>
+                       ${
+                         dailyScaffold.summaryLabel
+                           ? `<span class="dl-scaffold-count">${escapeHtml(dailyScaffold.summaryLabel)}</span>`
+                           : ''
+                       }
+                     </div>
+                     <div class="dl-scaffold-pattern" aria-label="Abrufhilfe">${dailyScaffoldWordsHtml}</div>`
+                  : ''
+              }
+              <div class="dl-scaffold-actions">
+                <button
+                  type="button"
+                  class="ui-control dl-scaffold-tip-btn"
+                  id="daily-scaffold-tip-btn"
+                  ${dailyScaffold.remainingHidden > 0 ? '' : 'disabled'}
+                >
+                  ${dailyScaffold.remainingHidden <= 0 ? 'Alle Buchstaben sichtbar' : dailyScaffold.visible ? 'Tipp (+1 Buchstabe)' : 'Tipp anzeigen'}${(() => {
+                    const tipSc = normalizeTipShortcut(state.settings?.tipShortcutKey);
+                    return !tipSc.disabled && tipSc.label
+                      ? ` <kbd class="dl-scaffold-kbd">${escapeHtml(tipSc.label)}</kbd>`
+                      : '';
+                  })()}
+                </button>
+                ${
+                  (isReverse || isCloze) && dailyScaffold.firstSyllable
+                    ? `<button type="button" class="ui-control dl-scaffold-tip-btn" id="daily-scaffold-syllable-btn">Erste Silbe hören</button>`
+                    : ''
+                }
+              </div>
+            </div>
             ${micBannerHtml}
           </div>
 
@@ -2728,45 +3061,74 @@ function renderDailyStage() {
 
             <div class="back-essential-grid">
               <div class="back-col-primary">
-                ${(() => {
-                  const allPool = getAllVocab();
-                  const synData = getWordSynonymsList(vocab, allPool);
-                  const wordsHtml = synData.words.length
-                    ? synData.words
-                        .map(
-                          (sw) =>
-                            `<button type="button" class="syn-word-chip" data-speak-synonym="${escapeHtml(sw)}" title="Anhören">${escapeHtml(sw)}</button>`
-                        )
-                        .join(', ')
-                    : '<span class="muted">über KI-Erklärung laden</span>';
-                  const showPanel = ui.showSynAiFor === vocab.id;
-                  const isLoading = ui.synAiLoadingFor === vocab.id;
-                  const aiExp = synData.cachedAi?.explanation || '';
-                  return `
-                    <div class="syn-split-row">
-                      <div class="syn-split-left">
-                        <div class="syn-label">Synonyme:</div>
-                        <div class="syn-words-list">${wordsHtml}</div>
-                      </div>
-                      <button type="button" class="syn-wannwas-btn ${showPanel ? 'is-active' : ''}" id="card-wannwas-btn" ${isLoading ? 'disabled' : ''}>
-                        <span class="syn-wannwas-title"><svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span>${isLoading ? 'Lädt…' : 'Wann was? (KI-Erklärung)'}</span></span>
-                        <small>Flash-Modell</small>
-                      </button>
-                    </div>
-                    ${
-                      showPanel && aiExp
-                        ? `<div class="syn-ai-result">${escapeHtml(aiExp).replace(/\n/g, '<br/>')}</div>`
-                        : ''
-                    }
-                  `;
-                })()}
+                <div class="dl-extras-section ${ui.dailyExtrasOpen ? 'is-open' : ''}" id="daily-extras-section">
+                  <button
+                    type="button"
+                    class="dl-extras-toggle-btn"
+                    id="daily-extras-toggle-btn"
+                    aria-expanded="${ui.dailyExtrasOpen ? 'true' : 'false'}"
+                  >
+                    <span class="dl-extras-toggle-text">
+                      <span class="dl-extras-toggle-title">${
+                        ui.dailyExtrasOpen
+                          ? 'Beispielsatz &amp; Synonyme einfahren'
+                          : 'Beispielsatz &amp; Synonyme ausfahren'
+                      }</span>
+                      ${
+                        !ui.dailyExtrasOpen && dailyExampleTeaser
+                          ? `<span class="dl-extras-teaser">„${escapeHtml(dailyExampleTeaser)}${
+                              vocab.example && vocab.example.length > 68 ? '…' : ''
+                            }“</span>`
+                          : ''
+                      }
+                    </span>
+                    <span class="dl-extras-toggle-meta">
+                      <kbd class="dl-extras-kbd" aria-hidden="true">B</kbd>
+                      <span class="dl-extras-chevron" aria-hidden="true">${ui.dailyExtrasOpen ? '▴' : '▾'}</span>
+                    </span>
+                  </button>
+                  <div class="dl-extras-body" id="daily-extras-body">
+                    ${(() => {
+                      const allPool = getAllVocab();
+                      const synData = getWordSynonymsList(vocab, allPool);
+                      const wordsHtml = synData.words.length
+                        ? synData.words
+                            .map(
+                              (sw) =>
+                                `<button type="button" class="syn-word-chip" data-speak-synonym="${escapeHtml(sw)}" title="Anhören">${escapeHtml(sw)}</button>`
+                            )
+                            .join(', ')
+                        : '<span class="muted">über KI-Erklärung laden</span>';
+                      const showPanel = ui.showSynAiFor === vocab.id;
+                      const isLoading = ui.synAiLoadingFor === vocab.id;
+                      const aiExp = synData.cachedAi?.explanation || '';
+                      return `
+                        <div class="syn-split-row">
+                          <div class="syn-split-left">
+                            <div class="syn-label">Synonyme:</div>
+                            <div class="syn-words-list">${wordsHtml}</div>
+                          </div>
+                          <button type="button" class="syn-wannwas-btn ${showPanel ? 'is-active' : ''}" id="card-wannwas-btn" ${isLoading ? 'disabled' : ''}>
+                            <span class="syn-wannwas-title"><svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span>${isLoading ? 'Lädt…' : 'Wann was? (KI-Erklärung)'}</span></span>
+                            <small>Flash-Modell</small>
+                          </button>
+                        </div>
+                        ${
+                          showPanel && aiExp
+                            ? `<div class="syn-ai-result">${escapeHtml(aiExp).replace(/\n/g, '<br/>')}</div>`
+                            : ''
+                        }
+                      `;
+                    })()}
 
-                <div class="example-box">
-                  <div>
-                    <p class="box-label">Beispielsatz <span class="muted" style="font-weight:400;text-transform:none;">(Wort antippen zum Übersetzen)</span></p>
-                    <p class="example-text"${dirAttr}>„${renderClickableExampleHtml(vocab.example, vocab.word, vocabLang)}“</p>
+                    <div class="example-box">
+                      <div>
+                        <p class="box-label">Beispielsatz <span class="muted" style="font-weight:400;text-transform:none;">(Wort antippen zum Übersetzen)</span></p>
+                        <p class="example-text"${dirAttr}>„${renderClickableExampleHtml(vocab.example, vocab.word, vocabLang)}“</p>
+                      </div>
+                      <button type="button" class="icon-btn" id="example-speak-btn" title="Beispielsatz vorlesen" aria-label="Beispielsatz vorlesen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
+                    </div>
                   </div>
-                  <button type="button" class="icon-btn" id="example-speak-btn" title="Beispielsatz vorlesen" aria-label="Beispielsatz vorlesen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
                 </div>
               </div>
 
@@ -2837,50 +3199,94 @@ function renderDailyStage() {
       </div>
     </div>
 
-    ${
-      isLeechCard
-        ? `<div class="leech-warning-banner">${escapeHtml(leechHintText)} (Fehlversuche: ${prevFsrsCard.lapses} · Max. Intervall 3 Tage)</div>`
-        : ''
-    }
-
-    <!-- Spaced Repetition Buttons (FSRS-6) -->
-    <div class="srs-bar ${ui.isFlipped ? '' : 'locked'}">
-      <button type="button" class="srs-btn again" id="rate-again" ${ui.isFlipped ? '' : 'disabled'}>
-        <strong>↩ Nochmal</strong>
-        <small>${nextAgainHint}<span class="kbd-only"> · <kbd>1</kbd></span></small>
-      </button>
-      <button type="button" class="srs-btn hard" id="rate-hard" ${ui.isFlipped ? '' : 'disabled'}>
-        <strong>Schwer</strong>
-        <small>${nextHardHint}<span class="kbd-only"> · <kbd>2</kbd></span></small>
-      </button>
-      <button type="button" class="srs-btn good" id="rate-good" ${ui.isFlipped ? '' : 'disabled'}>
-        <strong>Gut</strong>
-        <small>${nextGoodHint}<span class="kbd-only"> · <kbd>3</kbd></span></small>
-      </button>
-      <button type="button" class="srs-btn perfect" id="rate-perfect" ${
-        ui.isFlipped ? '' : 'disabled'
-      }>
-        <strong>✓ Einfach</strong>
-        <small>${nextEasyHint}<span class="kbd-only"> · <kbd>4</kbd></span></small>
-      </button>
+      ${
+        dailyNeedsReanchor
+          ? `<div class="dl-reanchor-row">
+               <span class="dl-reanchor-note">Dieses Wort stolpert oft (${prevFsrsCard.lapses}×) — neuer Kontext hilft beim Verankern.</span>
+               <button type="button" class="dl-reanchor-btn" id="daily-reanchor-btn">Neu verankern</button>
+             </div>`
+          : isLeechCard
+            ? `<div class="leech-warning-banner">${escapeHtml(leechHintText)} (Fehlversuche: ${prevFsrsCard.lapses} · Max. Intervall 3 Tage)</div>`
+            : ''
+      }
     </div>
-    ${
-      ui.isFlipped
-        ? '<div class="swipe-hint-touch">Wischen: Links = Nochmal · Unten = Schwer · Rechts = Gut · Oben = Einfach</div>'
-        : ''
-    }
+
+    <!-- Docked Bottom Action Bar (1:1 Editorial Bento: Solid Black Flip -> 4 Attached FSRS-6 Cards) -->
+    <div class="dl-dock-footer daily-dock-footer ${ui.isFlipped ? 'is-revealed' : 'is-front'}" id="daily-dock-footer">
+      <button type="button" class="dl-dock-flip-btn" id="daily-dock-flip-btn">
+        <span>Lösung aufdecken</span>
+        <kbd class="dl-dock-kbd">Space</kbd>
+      </button>
+      <!-- Spaced Repetition Buttons (FSRS-6) -->
+      ${
+        ui.isFlipped && dailyTipPolicy.capNotice
+          ? `<div class="dl-tip-cap-note" id="daily-tip-cap-note">${escapeHtml(dailyTipPolicy.capNotice)}</div>`
+          : ''
+      }
+      <div class="srs-bar dl-rate-row dl-dock-rate-row ${ui.isFlipped ? '' : 'locked'}">
+        <button type="button" class="srs-btn dl-rate-btn dl-rate-again again" id="rate-again" ${ui.isFlipped ? '' : 'disabled'}>
+          <span class="dl-rate-head"><span class="dl-rate-arrow" aria-hidden="true">↓</span><strong class="dl-rate-name">Nochmal</strong></span>
+          <small class="dl-rate-interval">${nextAgainHint}</small>
+        </button>
+        <button type="button" class="srs-btn dl-rate-btn dl-rate-hard hard ${dailyEffectiveSuggestion === 'hard' ? 'is-tempo-suggested' : ''}" id="rate-hard" ${ui.isFlipped ? '' : 'disabled'}>
+          <span class="dl-rate-head"><span class="dl-rate-arrow" aria-hidden="true">←</span><strong class="dl-rate-name">Schwer</strong></span>
+          <small class="dl-rate-interval">${nextHardHint}</small>
+        </button>
+        <button type="button" class="srs-btn dl-rate-btn dl-rate-good good ${dailyEffectiveSuggestion === 'good' ? 'is-tempo-suggested' : ''} ${ui.isFlipped && dailyGoodLocked ? 'is-tip-locked' : ''}" id="rate-good" ${!ui.isFlipped || dailyGoodLocked ? 'disabled aria-disabled="true"' : ''}>
+          <span class="dl-rate-head"><span class="dl-rate-arrow" aria-hidden="true">→</span><strong class="dl-rate-name">Gut</strong></span>
+          <small class="dl-rate-interval">${ui.isFlipped && dailyGoodLocked ? 'Gesperrt' : nextGoodHint}</small>
+        </button>
+        <button type="button" class="srs-btn dl-rate-btn dl-rate-easy perfect ${dailyEffectiveSuggestion === 'easy' ? 'is-tempo-suggested' : ''} ${ui.isFlipped && dailyEasyLocked ? 'is-tip-locked' : ''}" id="rate-perfect" ${
+          !ui.isFlipped || dailyEasyLocked ? 'disabled aria-disabled="true"' : ''
+        }>
+          <span class="dl-rate-head"><span class="dl-rate-arrow" aria-hidden="true">↑</span><strong class="dl-rate-name">Einfach</strong></span>
+          <small class="dl-rate-interval">${ui.isFlipped && dailyEasyLocked ? 'Gesperrt' : nextEasyHint}</small>
+        </button>
+      </div>
+    </div>
   `;
+
+  // Live retrieval timer for classic daily stage
+  stopDailyTempoTicker();
+  if (!ui.isFlipped && !ui.cardIgnoreTempo) {
+    dailyTempoTickerId = setInterval(() => {
+      const readoutEl = document.getElementById('daily-tempo-readout');
+      if (!readoutEl) {
+        stopDailyTempoTicker();
+        return;
+      }
+      const sec = Math.min(20, Math.max(0, Number(getDailyElapsedSec()) || 0));
+      readoutEl.textContent = ui.cardIgnoreTempo ? 'ohne Zeit' : `${sec.toFixed(1)}s${sec >= 20 ? '+' : ''}`;
+      readoutEl.title = formatTempoDisplay(sec, dailyMedianSec, ui.cardIgnoreTempo);
+    }, 120);
+  }
+
+  document.getElementById('daily-tempo-ignore-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ui.cardIgnoreTempo = !ui.cardIgnoreTempo;
+    renderDailyStage();
+  });
 
   // Event Bindings
   const flipCardAction = () => {
+    if (!ui.isFlipped) {
+      ui.cardFrozenElapsedSec = getDailyElapsedSec();
+      stopDailyTempoTicker();
+    }
+    triggerHaptic('tap');
     ui.isFlipped = !ui.isFlipped;
     if (!ui.isFlipped) ui.cardMoreMenuOpen = false;
     renderDailyStage();
+    window.__fitVocabFocusStage?.();
     if (ui.isFlipped && state.settings.autoLoadImage && !state.imageCache[vocab.id]) {
       handleLoadVisual(vocab, false);
     }
   };
 
+  document.getElementById('daily-dock-flip-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    flipCardAction();
+  });
   document.getElementById('card-front')?.addEventListener('click', (e) => {
     if (e.target.closest('button, input, textarea')) return;
     flipCardAction();
@@ -2888,11 +3294,11 @@ function renderDailyStage() {
   document.getElementById('flip-back-btn')?.addEventListener('click', flipCardAction);
   document.getElementById('daily-card-front-fs-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    window.__toggleLearningFullscreen?.();
+    (window.__toggleVocabFocusMode || window.__toggleLearningFullscreen)?.();
   });
   document.getElementById('daily-card-back-fs-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    window.__toggleLearningFullscreen?.();
+    (window.__toggleVocabFocusMode || window.__toggleLearningFullscreen)?.();
   });
   document.getElementById('card-more-menu-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3054,6 +3460,69 @@ function renderDailyStage() {
     ui.showContextHint = !ui.showContextHint;
     renderDailyStage();
   });
+  document.getElementById('daily-scaffold-tip-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ui.dailyScaffoldTips += 1;
+    renderDailyStage();
+  });
+  document.getElementById('daily-scaffold-syllable-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ui.dailyScaffoldSyllableUsed = true;
+    const sc = buildLetterScaffold(vocab.word, dailyScaffoldStage, ui.dailyScaffoldTips);
+    handleSpeak(sc.firstSyllable || vocab.word.slice(0, 3), 'vocab', vocab.language);
+  });
+  document.getElementById('daily-extras-toggle-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ui.dailyExtrasOpen = !ui.dailyExtrasOpen;
+    renderDailyStage();
+    window.__fitVocabFocusStage?.();
+  });
+  document.getElementById('daily-reanchor-btn')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const btn = e.currentTarget;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Erstelle neuen Satz…';
+    }
+    let nextExample = '';
+    try {
+      const completed = await requestVocabAiCompletion({
+        word: vocab.word,
+        translation: vocab.translation,
+        language: vocab.language || 'en',
+      });
+      if (completed?.example) nextExample = String(completed.example).trim();
+    } catch {
+      // Offline fallback below
+    }
+    if (!nextExample) {
+      nextExample = buildOfflineReanchorSentence(vocab);
+    }
+    if (!state.wordOverrides) state.wordOverrides = {};
+    state.wordOverrides[vocab.id] = {
+      ...(state.wordOverrides[vocab.id] || {}),
+      example: nextExample,
+    };
+    const p = state.progress[vocab.id] || {
+      status: 'learning',
+      repetitions: 0,
+      interval: 0,
+      easeFactor: 2.5,
+      timesSeen: 0,
+      reviewLog: [],
+    };
+    const curLapses = Number(p.fsrs?.lapses ?? prevFsrsCard?.lapses ?? 0);
+    state.progress[vocab.id] = {
+      ...p,
+      reanchoredAtLapse: curLapses,
+      reanchoredAt: new Date().toISOString(),
+      fsrs: p.fsrs ? { ...p.fsrs, leech: false } : p.fsrs,
+    };
+    ui.dailyExtrasOpen = true;
+    persistState();
+    renderDailyStage();
+    showToast('Problemwort mit neuem Beispielsatz verankert');
+  });
   document.getElementById('back-speak-btn')?.addEventListener('click', () => handleSpeak(vocab.word, 'vocab', vocab.language));
   document
     .getElementById('example-speak-btn')
@@ -3105,12 +3574,12 @@ function renderDailyStage() {
     showToast('↩ Standard-Eselsbrücke wiederhergestellt');
   });
 
-  document.getElementById('rate-again')?.addEventListener('click', () => rateDailyCard(vocab.id, 'again'));
-  document.getElementById('rate-hard')?.addEventListener('click', () => rateDailyCard(vocab.id, 'hard'));
-  document.getElementById('rate-good')?.addEventListener('click', () => rateDailyCard(vocab.id, 'good'));
+  document.getElementById('rate-again')?.addEventListener('click', () => animateAndRateDailyCard(vocab.id, 'again'));
+  document.getElementById('rate-hard')?.addEventListener('click', () => animateAndRateDailyCard(vocab.id, 'hard'));
+  document.getElementById('rate-good')?.addEventListener('click', () => animateAndRateDailyCard(vocab.id, 'good'));
   document
     .getElementById('rate-perfect')
-    ?.addEventListener('click', () => rateDailyCard(vocab.id, 'perfect'));
+    ?.addEventListener('click', () => animateAndRateDailyCard(vocab.id, 'perfect'));
 
   installExampleWordPopover(stage, {
     getAllVocab,
@@ -3148,15 +3617,15 @@ function renderDailyStage() {
       let dragging = false;
       const THRESHOLD = 68;
       const META = {
-        again: 'Nochmal',
-        hard: 'Schwer',
-        good: 'Gut',
-        perfect: 'Einfach',
+        again: '↓ Nochmal',
+        hard: '← Schwer',
+        good: '→ Gut',
+        perfect: '↑ Einfach',
       };
       const detectDir = (dx, dy) => {
         if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return null;
-        if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'again' : 'good';
-        return dy > 0 ? 'hard' : 'perfect';
+        if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'good' : 'hard';
+        return dy < 0 ? 'perfect' : 'again';
       };
       const resetSwipe = () => {
         activePointerId = null;
@@ -3693,24 +4162,26 @@ function renderManager() {
   const langCountSummary = activeLangs
     .map((code) => {
       const m = getLanguageMeta(code, { customLanguages: customLangs, settings: state.settings });
-      return `${(wordsByLang.get(code) || []).length} ${m.nameDe}`;
+      const n = (wordsByLang.get(code) || []).length;
+      return `${m.shortBadge} ${n.toLocaleString('de-DE')}`;
     })
     .join(' · ');
   document.getElementById('manager-summary').textContent =
-    `${langCountSummary} · ${counts.mastered} gemeistert · ${counts.loop} im Daily Loop`;
+    `${langCountSummary} · ${counts.mastered} gekonnt · ${counts.loop} im Loop`;
 
-  // Update Language Column Switcher pills dynamically
+  // Update Language Column Switcher pills dynamically (compact labels)
   const langBar = document.getElementById('manager-lang-tabs');
   if (langBar) {
     const pills = [];
     if (isLegacyEnFrPair) {
-      pills.push({ mode: 'split', label: 'EN + FR Spalten' });
+      pills.push({ mode: 'split', label: 'EN + FR' });
     } else if (activeLangs.length >= 2) {
-      pills.push({ mode: 'all', label: `Alle Sprachen (${combinedAll.length})` });
+      pills.push({ mode: 'all', label: `Alle (${combinedAll.length.toLocaleString('de-DE')})` });
     }
     for (const code of activeLangs) {
       const m = getLanguageMeta(code, { customLanguages: customLangs, settings: state.settings });
-      pills.push({ mode: code, label: `${m.nameDe} (${(wordsByLang.get(code) || []).length})` });
+      const n = (wordsByLang.get(code) || []).length;
+      pills.push({ mode: code, label: `${m.shortBadge} (${n.toLocaleString('de-DE')})` });
     }
     langBar.innerHTML = pills
       .map(
@@ -3732,10 +4203,21 @@ function renderManager() {
   }
 
   const resetBtn = document.getElementById('reset-mastered-btn');
-  resetBtn.classList.toggle('hidden', counts.mastered === 0);
-  resetBtn.textContent = `Mastered zurücksetzen (${counts.mastered})`;
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', counts.mastered === 0);
+    const strongEl = resetBtn.querySelector('strong');
+    if (strongEl) strongEl.textContent = `Gekonnte zurücksetzen (${counts.mastered})`;
+    else resetBtn.textContent = `Gekonnte zurücksetzen (${counts.mastered})`;
+  }
 
-  // CEFR Progress Meters (compact, clean)
+  // CEFR Progress Meters (kompakt, linksbündig, gestapelt & ausklappbar)
+  const cefrLabelEl = document.getElementById('cefr-disclosure-label');
+  if (cefrLabelEl) {
+    cefrLabelEl.textContent =
+      ui.managerLevel && ui.managerLevel !== 'ALL'
+        ? `Niveau: ${ui.managerLevel} (aktiv)`
+        : 'Niveaus (A1–C2)';
+  }
   const cefrGrid = document.getElementById('cefr-progress-grid');
   cefrGrid.innerHTML = CEFR_LEVELS.map((lvl) => {
     const info = byLevel[lvl];
@@ -3744,8 +4226,8 @@ function renderManager() {
     return `
       <button type="button" class="cefr-meter ${isActive ? 'active' : ''}" data-filter-lvl="${lvl}" title="Nach Level ${lvl} filtern">
         <div class="cefr-meter-top">
-          <span>${lvl}</span>
-          <span>${info.mastered}/${info.total}</span>
+          <span class="cefr-lvl-code">${lvl}</span>
+          <span class="cefr-lvl-ratio">${info.mastered}/${info.total}</span>
         </div>
         <div class="cefr-meter-bar"><div class="cefr-meter-fill" style="width:${pct}%"></div></div>
       </button>
@@ -3756,26 +4238,21 @@ function renderManager() {
     btn.addEventListener('click', () => {
       const lvl = btn.dataset.filterLvl;
       ui.managerLevel = ui.managerLevel === lvl ? 'ALL' : lvl;
-      ui.managerVisibleCount = 40;
-      ui.managerFrVisibleCount = 40;
+      ui.managerVisibleCount = 25;
+      ui.managerFrVisibleCount = 25;
       ui.managerVisibleByLang = {};
       document.getElementById('manager-level-select').value = ui.managerLevel;
       renderManager();
     });
   });
 
-  // Status Filter Tabs (clean, no emojis)
-  const statuses = [
+  // Kompakte Kern-Ansichten (Alle / Daily Loop) + aufgeräumtes Paper-Status-Dropdown
+  const quickStatuses = [
     { id: 'all', label: 'Alle' },
     { id: 'loop', label: 'Daily Loop' },
-    { id: 'new', label: 'Neu' },
-    { id: 'learning', label: 'Am Lernen' },
-    { id: 'active', label: 'Aktiv' },
-    { id: 'hard', label: 'Schwierig' },
-    { id: 'mastered', label: 'Gemeistert' },
   ];
   const segEl = document.getElementById('manager-status-tabs');
-  segEl.innerHTML = statuses
+  segEl.innerHTML = quickStatuses
     .map(
       (s) =>
         `<button type="button" class="seg-btn ${
@@ -3787,12 +4264,34 @@ function renderManager() {
   segEl.querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       ui.managerStatus = btn.dataset.status;
-      ui.managerVisibleCount = 40;
-      ui.managerFrVisibleCount = 40;
+      ui.managerVisibleCount = 25;
+      ui.managerFrVisibleCount = 25;
       ui.managerVisibleByLang = {};
       renderManager();
     });
   });
+
+  const statusSelectEl = document.getElementById('manager-status-select');
+  if (statusSelectEl) {
+    const statusOpts = [
+      { id: 'all', label: `Alle Stufen (${counts.all ?? 0})` },
+      { id: 'new', label: `○ Neu (${counts.new ?? 0})` },
+      { id: 'learning', label: `◐ Am Lernen (${counts.learning ?? 0})` },
+      { id: 'loop', label: `↻ Daily Loop (${counts.loop ?? 0})` },
+      { id: 'active', label: `↻ Aktiv (${counts.active ?? 0})` },
+      { id: 'hard', label: `! Schwierig (${counts.hard ?? 0})` },
+      { id: 'mastered', label: `✓ Gemeistert (${counts.mastered ?? 0})` },
+    ];
+    statusSelectEl.innerHTML = statusOpts
+      .map(
+        (opt) =>
+          `<option value="${opt.id}" ${ui.managerStatus === opt.id ? 'selected' : ''}>${escapeHtml(
+            opt.label
+          )}</option>`
+      )
+      .join('');
+    statusSelectEl.value = ui.managerStatus || 'all';
+  }
 
   const q = ui.managerQuery.trim().toLowerCase();
   const applyFilters = (list) => {
@@ -3893,76 +4392,111 @@ function renderManager() {
     const ipaText = w.ipa || w.phonetic || w.reading || '';
     const langTag = resolveTtsLocale(langCode, { customLanguages: customLangs, settings: state.settings });
     const dirAttr = langMeta.dir === 'rtl' ? ' dir="rtl"' : '';
+    const mnemonicText = state.customMnemonics?.[w.id] || w.mnemonic || '';
+    const synonymsList = Array.isArray(w.synonyms) ? w.synonyms.filter(Boolean) : [];
+
+    const isChatSelected = ui.selectedChatWordId === w.id;
+    const isLeechWord = Boolean(entry?.fsrs?.leech || (Number(entry?.fsrs?.lapses) || 0) >= 2);
+    const isHardWord = (entry?.timesAgain || 0) > 0 && st !== 'mastered';
+
+    const statusGlyph =
+      st === 'mastered'
+        ? { ch: '✓', cls: 'is-mastered', title: 'Gemeistert' }
+        : isLeechWord || isHardWord
+          ? { ch: '!', cls: 'is-hard', title: isLeechWord ? 'Schwierig / Blutegel' : 'Schwierig' }
+          : inLoop || entry?.vocabScope === 'active'
+            ? { ch: '↻', cls: 'is-active', title: inLoop ? 'Im Daily Loop' : 'Aktiv-Wortschatz' }
+            : st === 'learning'
+              ? { ch: '◐', cls: 'is-learning', title: 'Am Lernen' }
+              : { ch: '○', cls: 'is-new', title: 'Neu' };
 
     return `
-      <div class="clean-word-row">
+      <article class="clean-word-row vocab-editorial-row ${isExpanded ? 'is-expanded' : ''} ${isChatSelected ? 'is-selected' : ''}" data-word-id="${escapeHtml(w.id)}">
         <div class="clean-word-top">
           <div class="clean-word-main">
             <div class="clean-word-head">
-              <span class="clean-word-term"${dirAttr}>${escapeHtml(w.word)}</span>
-              ${ipaText ? `<span class="clean-word-ipa">${escapeHtml(ipaText)}</span>` : ''}
-              <span class="clean-word-meta">${escapeHtml(w.level || 'B1')} · ${escapeHtml(w.pos || '')}</span>
-              ${st === 'mastered' ? `<span class="clean-word-meta" style="color:var(--status-success);">Gemeistert</span>` : ''}
+              <span class="vocab-status-glyph ${statusGlyph.cls}" title="${statusGlyph.title}" aria-label="${statusGlyph.title}">${statusGlyph.ch}</span>
+              <span class="clean-word-term vocab-word"${dirAttr}>${escapeHtml(w.word)}</span>
+              <span class="vocab-pos">${escapeHtml(w.level || 'B1')}${w.pos ? ` · ${escapeHtml(w.pos)}` : ''}</span>
+              ${isLeechWord ? `<span class="clean-word-meta is-leech-note">Blutegel</span>` : ''}
             </div>
-            <div class="clean-word-trans">${escapeHtml(w.translation)}</div>
-            ${renderCrossMiniBadgeHtml(w.word, langCode, { compact: true })}
-            ${
-              Array.isArray(w.synonyms) && w.synonyms.length
-                ? `<div class="clean-word-syns">Synonyme: ${escapeHtml(w.synonyms.join(', '))}</div>`
-                : ''
-            }
-            ${w.example ? `<div class="clean-word-example">${escapeHtml(w.example)}</div>` : ''}
+            ${w.translation ? `<p class="vocab-de">${escapeHtml(w.translation)}</p>` : ''}
           </div>
           <div class="clean-word-actions">
+            <span class="vocab-status" aria-hidden="true">Aktiv</span>
             <button
               type="button"
-              class="glass-icon-btn speak-row-btn"
+              class="vocab-ghost-icon speak-row-btn"
               data-word="${escapeHtml(w.word)}"
               data-lang="${escapeHtml(langTag)}"
               title="Vorlesen (${escapeHtml(langMeta.nameDe)})"
+              aria-label="Vorlesen"
             >${MGR_SVG.audio}</button>
             <button
               type="button"
-              class="glass-icon-btn loop-row-btn ${inLoop ? 'active' : ''}"
+              class="vocab-ghost-loop loop-row-btn ${inLoop ? 'active' : ''}"
               data-id="${escapeHtml(w.id)}"
-              title="In Daily Loop aufnehmen / entfernen"
+              title="${inLoop ? 'Aus Daily Loop entfernen' : 'In Daily Loop aufnehmen'}"
+              aria-label="${inLoop ? 'Aus Daily Loop entfernen' : 'In Daily Loop aufnehmen'}"
             >${MGR_SVG.loop}<span>${inLoop ? 'Loop' : '+ Loop'}</span></button>
-            <button
-              type="button"
-              class="glass-icon-btn status-toggle-btn ${st === 'mastered' ? 'active' : ''}"
-              data-id="${escapeHtml(w.id)}"
-              data-next="${st === 'mastered' ? 'new' : 'mastered'}"
-              title="${st === 'mastered' ? 'Zurücksetzen' : 'Als gemeistert markieren'}"
-            >${MGR_SVG.check}</button>
-            <button
-              type="button"
-              class="glass-icon-btn expand-row-btn ${isExpanded ? 'active' : ''}"
-              data-id="${escapeHtml(w.id)}"
-              title="Details, Langsam-Audio & Bearbeiten"
-            >${MGR_SVG.more}</button>
           </div>
         </div>
         ${
           isExpanded
             ? `
           <div class="clean-word-drawer">
-            ${w.exampleDe ? `<div><strong>Übersetzung Satz:</strong> ${escapeHtml(w.exampleDe)}</div>` : ''}
-            <div><strong>Merk-Tipp:</strong> ${escapeHtml(
-              state.customMnemonics?.[w.id] || w.mnemonic || 'Noch kein Merk-Tipp hinterlegt.'
-            )}</div>
-            <div class="btn-row" style="margin-top:0.25rem;">
+            ${
+              ipaText
+                ? `<div class="clean-drawer-section">
+                     <span class="clean-drawer-label">Lautschrift</span>
+                     <div class="clean-word-ipa">${escapeHtml(ipaText)}</div>
+                   </div>`
+                : ''
+            }
+            ${
+              synonymsList.length
+                ? `<div class="clean-drawer-section">
+                     <span class="clean-drawer-label">Synonyme</span>
+                     <div class="clean-word-syns">${escapeHtml(synonymsList.join(', '))}</div>
+                   </div>`
+                : ''
+            }
+            ${
+              w.example
+                ? `<div class="clean-drawer-section">
+                     <span class="clean-drawer-label">Beispielsatz</span>
+                     <div class="clean-word-example">„${escapeHtml(w.example)}“</div>
+                     ${w.exampleDe ? `<div class="muted" style="font-size:0.84rem;margin-top:0.2rem;">${escapeHtml(w.exampleDe)}</div>` : ''}
+                   </div>`
+                : ''
+            }
+            ${renderCrossMiniBadgeHtml(w.word, langCode, { compact: true })}
+            ${
+              mnemonicText
+                ? `<div class="clean-drawer-section">
+                     <span class="clean-drawer-label">Merk-Tipp</span>
+                     <div style="font-size:0.86rem;">${escapeHtml(mnemonicText)}</div>
+                   </div>`
+                : ''
+            }
+            <div class="btn-row clean-drawer-actions">
               <button type="button" class="btn btn-secondary btn-sm speak-slow-row-btn" data-word="${escapeHtml(
                 w.word
-              )}" data-lang="${escapeHtml(langTag)}">Langsam (0.72×)</button>
+              )}" data-lang="${escapeHtml(langTag)}">Langsam</button>
               ${
                 w.example
                   ? `<button type="button" class="btn btn-secondary btn-sm speak-example-row-btn" data-text="${escapeHtml(
                       w.example
-                    )}" data-lang="${escapeHtml(langTag)}">Beispielsatz hören</button>`
+                    )}" data-lang="${escapeHtml(langTag)}">Beispiel hören</button>`
                   : ''
               }
+              <button type="button" class="btn btn-secondary btn-sm status-toggle-btn ${st === 'mastered' ? 'active' : ''}" data-id="${escapeHtml(
+                w.id
+              )}" data-next="${st === 'mastered' ? 'new' : 'mastered'}">${
+                st === 'mastered' ? 'Gekonnt ✓' : 'Als gekonnt'
+              }</button>
               <button type="button" class="btn btn-secondary btn-sm scope-row-btn" data-id="${escapeHtml(w.id)}">${
-                entry?.vocabScope === 'active' ? 'Aktiv-Wortschatz' : 'Als Aktiv markieren'
+                entry?.vocabScope === 'active' ? 'Aktiv-Wort ✓' : 'Als Aktiv'
               }</button>
               <button type="button" class="btn btn-secondary btn-sm edit-row-btn" data-id="${escapeHtml(
                 w.id
@@ -3972,14 +4506,14 @@ function renderManager() {
         `
             : ''
         }
-      </div>
+      </article>
     `;
   };
 
   const getVisibleLimit = (code) => {
-    if (code === 'en') return ui.managerVisibleCount;
-    if (code === 'fr') return ui.managerFrVisibleCount;
-    return ui.managerVisibleByLang?.[code] || 40;
+    if (code === 'en') return Math.min(ui.managerVisibleCount || 25, ui.managerVisibleCount === 40 ? 25 : ui.managerVisibleCount || 25);
+    if (code === 'fr') return Math.min(ui.managerFrVisibleCount || 25, ui.managerFrVisibleCount === 40 ? 25 : ui.managerFrVisibleCount || 25);
+    return ui.managerVisibleByLang?.[code] || 25;
   };
 
   const renderColumnBlock = (code, list) => {
@@ -4023,7 +4557,7 @@ function renderManager() {
                  <button type="button" class="btn btn-secondary btn-sm load-more-lang-btn" id="${escapeHtml(
                    loadMoreId
                  )}" data-load-lang="${escapeHtml(code)}">
-                   Weitere ${Math.min(40, more)} von ${more} anzeigen
+                   Weitere ${Math.min(25, more)} von ${more} anzeigen
                  </button>
                </div>`
             : ''
@@ -4088,9 +4622,9 @@ function renderManager() {
   listEl.querySelectorAll('.load-more-lang-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const code = btn.dataset.loadLang;
-      if (code === 'en') ui.managerVisibleCount += 40;
-      else if (code === 'fr') ui.managerFrVisibleCount += 40;
-      else ui.managerVisibleByLang[code] = (ui.managerVisibleByLang?.[code] || 40) + 40;
+      if (code === 'en') ui.managerVisibleCount = (ui.managerVisibleCount === 40 ? 25 : ui.managerVisibleCount || 25) + 25;
+      else if (code === 'fr') ui.managerFrVisibleCount = (ui.managerFrVisibleCount === 40 ? 25 : ui.managerFrVisibleCount || 25) + 25;
+      else ui.managerVisibleByLang[code] = (ui.managerVisibleByLang?.[code] || 25) + 25;
       renderManager();
     });
   });
@@ -4108,7 +4642,8 @@ function renderManager() {
   });
 
   listEl.querySelectorAll('.loop-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       dailyLoopController.toggleOptIn(btn.dataset.id);
       renderManager();
       renderHeaderStats();
@@ -4116,19 +4651,29 @@ function renderManager() {
   });
 
   listEl.querySelectorAll('.speak-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => speakLanguageText(btn.dataset.word, btn.dataset.lang, 0.95));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      speakLanguageText(btn.dataset.word, btn.dataset.lang, 0.95);
+    });
   });
 
   listEl.querySelectorAll('.speak-slow-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => speakLanguageText(btn.dataset.word, btn.dataset.lang, 0.72));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      speakLanguageText(btn.dataset.word, btn.dataset.lang, 0.72);
+    });
   });
 
   listEl.querySelectorAll('.speak-example-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => speakLanguageText(btn.dataset.text, btn.dataset.lang, 0.92));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      speakLanguageText(btn.dataset.text, btn.dataset.lang, 0.92);
+    });
   });
 
   listEl.querySelectorAll('.scope-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const id = btn.dataset.id;
       const prev = state.progress[id] || {
         status: 'learning',
@@ -4152,14 +4697,87 @@ function renderManager() {
   });
 
   listEl.querySelectorAll('.edit-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => openVocabEditor(btn.dataset.id));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVocabEditor(btn.dataset.id);
+    });
   });
 
   listEl.querySelectorAll('.expand-row-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       ui.expandedWordId = ui.expandedWordId === btn.dataset.id ? null : btn.dataset.id;
       renderManager();
     });
+  });
+
+  // Vokabel-Interaktion: Ganze Zeile anklickbar -> setzt Kurs-Chat-Kontext & klappt Details auf/zu;
+  // Text bleibt auswählbar; Long-Press (400 ms) oder Rechtsklick öffnet das Kontextmenü
+  listEl.querySelectorAll('.vocab-editorial-row[data-word-id]').forEach((row) => {
+    const wordId = row.dataset.wordId;
+    let longPressTimer = null;
+    let longPressOrigin = null;
+    let suppressNextClick = false;
+
+    const selectRowWord = () => {
+      const w = getVocabById(wordId);
+      if (!w) return null;
+      ui.selectedChatWordId = w.id;
+      const customMnem = state.customMnemonics?.[w.id] || w.mnemonic || '';
+      uxAssistantController?.setActiveVocab?.({ ...w, mnemonic: customMnem });
+      listEl.querySelectorAll('.vocab-editorial-row').forEach((r) => {
+        r.classList.toggle('is-selected', r.dataset.wordId === w.id);
+      });
+      return w;
+    };
+
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, textarea, select, .clean-word-drawer')) return;
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      const sel = window.getSelection ? window.getSelection().toString() : '';
+      if (sel && sel.length > 0) return;
+      selectRowWord();
+      ui.expandedWordId = ui.expandedWordId === wordId ? null : wordId;
+      renderManager();
+    });
+
+    row.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('button, a, input, textarea, select')) return;
+      e.preventDefault();
+      const w = selectRowWord();
+      if (w) openVocabContextMenu(w, e.clientX, e.clientY);
+    });
+
+    row.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, a, input, textarea, select')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearTimeout(longPressTimer);
+      longPressOrigin = { x: e.clientX, y: e.clientY };
+      longPressTimer = setTimeout(() => {
+        suppressNextClick = true;
+        const w = selectRowWord();
+        if (w) openVocabContextMenu(w, e.clientX, e.clientY);
+      }, 400);
+    });
+
+    row.addEventListener('pointermove', (e) => {
+      if (!longPressTimer || !longPressOrigin) return;
+      const dist = Math.hypot(e.clientX - longPressOrigin.x, e.clientY - longPressOrigin.y);
+      if (dist > 8) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    });
+
+    const cancelLongPress = () => {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    };
+    row.addEventListener('pointerup', cancelLongPress);
+    row.addEventListener('pointercancel', cancelLongPress);
   });
 
   listEl.querySelectorAll('.status-toggle-btn').forEach((btn) => {
@@ -4224,25 +4842,28 @@ function renderFsrsOptimizerSettingsUi() {
 
   if (runBtn) {
     runBtn.disabled = st.totalReviews < st.threshold || st.isRunning;
-    runBtn.textContent = st.isRunning ? 'Optimiert im Hintergrund…' : 'Parameter lokal optimieren';
+    runBtn.textContent = st.isRunning ? 'Optimiert…' : 'Lokal optimieren';
   }
   if (resetBtn) {
     resetBtn.classList.toggle('hidden', !st.isPersonalized);
   }
 
   if (st.isRunning) {
-    statusEl.textContent = `Lokaler FSRS-6-Optimizer berechnet persönliche Parameter (w₀–w₂₀) aus ${st.totalReviews} Reviews…`;
+    statusEl.textContent = `Berechnet persönliche Parameter aus ${st.totalReviews} Reviews…`;
   } else if (st.totalReviews < st.threshold) {
     const remaining = Math.max(0, st.threshold - st.totalReviews);
-    statusEl.textContent = `Aktiv: Offizielle FSRS-6 Standard-Gewichte (Same-Day-Review aktiv). Noch ${remaining} Reviews bis zur automatischen Optimierung aller 21 Parameter.`;
+    statusEl.textContent = `Standard-Gewichte aktiv · noch ${remaining} Reviews bis zur Anpassung.`;
   } else if (st.isPersonalized) {
-    const lossNote =
-      st.baseLoss && st.optimizedLoss
-        ? ` · Log-Loss ${st.baseLoss.toFixed(4)} → ${st.optimizedLoss.toFixed(4)}`
-        : '';
-    statusEl.textContent = `Aktiv: Persönliche FSRS-6 Parameter (w₀–w₂₀), lokal aus ${st.lastOptimizedReviewCount || st.totalReviews} Reviews optimiert${lossNote}.`;
+    statusEl.textContent = `Persönliche FSRS-6 Gewichte aktiv (${st.lastOptimizedReviewCount || st.totalReviews} Reviews).`;
   } else {
-    statusEl.textContent = `Schwelle (${st.threshold}+) erreicht (${st.totalReviews} Reviews): Offizielle Standard-Gewichte bieten aktuell die beste Vorhersagegenauigkeit.`;
+    statusEl.textContent = `Schwelle erreicht (${st.totalReviews} Reviews) · Standard-Gewichte aktuell optimal.`;
+  }
+
+  const metaEl = document.getElementById('fsrs-revlog-meta');
+  if (metaEl) {
+    const archiveCount = Math.max(Number(st.archivedLogCount || 0), getFsrsReviewLogCountSync());
+    const scopeRet = getScopeRetentionSettings();
+    metaEl.textContent = `${archiveCount} Reviews archiviert · Passiv ${Math.round(scopeRet.passive * 100)}% · Aktiv ${Math.round(scopeRet.active * 100)}%`;
   }
 }
 
@@ -4482,6 +5103,44 @@ function openLanguageOnboardingModal() {
   document.getElementById('language-onboarding-modal')?.classList.remove('hidden');
 }
 
+let isRecordingTipShortcut = false;
+
+function syncTipShortcutUi() {
+  const sc = normalizeTipShortcut(state.settings?.tipShortcutKey);
+  const kbdEl = document.getElementById('setting-tip-shortcut-kbd');
+  const btnEl = document.getElementById('setting-tip-shortcut-btn');
+  const hintEl = document.getElementById('setting-tip-shortcut-hint');
+  const modalKbdEl = document.getElementById('shortcuts-tip-key-kbd');
+  const modalRowEl = document.getElementById('shortcuts-tip-row');
+
+  if (kbdEl) {
+    kbdEl.textContent = isRecordingTipShortcut ? '…' : sc.disabled ? 'Aus' : sc.label;
+    kbdEl.classList.toggle('is-recording-shortcut', isRecordingTipShortcut);
+  }
+  if (btnEl) {
+    btnEl.textContent = isRecordingTipShortcut ? 'Jetzt beliebige Taste drücken (Esc = Abbruch)' : 'Taste belegen';
+    btnEl.classList.toggle('is-recording-shortcut', isRecordingTipShortcut);
+  }
+  if (hintEl) {
+    if (isRecordingTipShortcut) {
+      hintEl.textContent = 'Drücke jetzt deine gewünschte Taste für den Buchstaben-Tipp — oder Esc zum Abbrechen.';
+    } else if (sc.disabled) {
+      hintEl.textContent = 'Tastenkürzel für den Tipp ist deaktiviert. Du kannst jederzeit per Klick oder neu belegter Taste tippen.';
+    } else {
+      const conflict = describeTipShortcutConflict(sc);
+      hintEl.textContent = conflict
+        ? `Aktiv: ${sc.label} (Hinweis: liegt auch auf „${conflict}“ — auf der Kartenvorderseite hat dein Tipp Vorrang).`
+        : `Aktiv: Drücke „${sc.label}“ auf der Kartenvorderseite für +1 Buchstabe. Funktioniert in Tagesrunde und Neue Vokabeln.`;
+    }
+  }
+  if (modalKbdEl) {
+    modalKbdEl.textContent = sc.disabled ? 'Aus' : sc.label;
+  }
+  if (modalRowEl) {
+    modalRowEl.classList.toggle('muted', sc.disabled);
+  }
+}
+
 function openSettingsModal() {
   document.getElementById('key-gemini').value = state.settings.geminiApiKey || '';
   const aiVoiceEl = document.getElementById('setting-ai-voice');
@@ -4504,6 +5163,21 @@ function openSettingsModal() {
   if (cQuotaEl) cQuotaEl.value = String(state.settings.newChallengingPerDay ?? 5);
   const lQuotaEl = document.getElementById('setting-new-light-quota');
   if (lQuotaEl) lQuotaEl.value = String(state.settings.newLightPerDay ?? 3);
+  const scopeRet = getScopeRetentionSettings();
+  const passivePct = Math.round(scopeRet.passive * 100);
+  const activePct = Math.round(scopeRet.active * 100);
+  const passiveRetEl = document.getElementById('setting-fsrs-passive-retention');
+  const passiveSliderEl = document.getElementById('setting-fsrs-passive-retention-slider');
+  if (passiveRetEl) passiveRetEl.value = String(passivePct);
+  if (passiveSliderEl) passiveSliderEl.value = String(passivePct);
+  const activeRetEl = document.getElementById('setting-fsrs-active-retention');
+  const activeSliderEl = document.getElementById('setting-fsrs-active-retention-slider');
+  if (activeRetEl) activeRetEl.value = String(activePct);
+  if (activeSliderEl) activeSliderEl.value = String(activePct);
+  const timeBudgetEl = document.getElementById('setting-daily-time-budget');
+  if (timeBudgetEl) timeBudgetEl.value = String(Number(state.settings.dailyTimeBudgetMinutes || 0));
+  isRecordingTipShortcut = false;
+  syncTipShortcutUi();
   renderFsrsOptimizerSettingsUi();
   const resetPassEl = document.getElementById('setting-reset-passcode');
   if (resetPassEl) resetPassEl.value = state.settings.resetPasscode || '';
@@ -4541,6 +5215,13 @@ function openSettingsModal() {
   deckSourcesController?.render?.();
   deckWorkshopController?.refreshLanguages?.();
   deckWorkshopController?.refreshProviders?.();
+  const customCtxEl = document.getElementById('setting-ai-custom-context');
+  if (customCtxEl) customCtxEl.value = uxAssistantController?.getCustomContext?.() || '';
+  const customCtxMetaEl = document.getElementById('setting-ai-context-vocab-meta');
+  if (customCtxMetaEl) {
+    const cnt = uxAssistantController?.getActiveVocabCount?.() || 0;
+    customCtxMetaEl.textContent = `${cnt} Lern-Vokabeln aktiv`;
+  }
   document.getElementById('settings-modal').classList.remove('hidden');
 }
 
@@ -4559,8 +5240,10 @@ function openDeckWorkshop(langCode = '', options = {}) {
 const DEFAULT_WIDGET_APPEARANCE = {
   iconVariant: 1,
   iconOpacity: 88,
-  large: { opacity: 72, whiteAlpha: 14, blackAlpha: 72 },
-  small: { opacity: 72, whiteAlpha: 10, blackAlpha: 75, flameSwap: false },
+  dynamicWallpaper: false,
+  tone: 'obsidian',
+  large: { opacity: 84, whiteAlpha: 14, blackAlpha: 72 },
+  small: { opacity: 84, whiteAlpha: 10, blackAlpha: 75, flameSwap: false },
 };
 
 let activeWidgetGlassTarget = 'large';
@@ -4577,9 +5260,14 @@ function getWidgetAppearance() {
   const legacyBlack = raw.blackAlpha !== undefined ? raw.blackAlpha : DEFAULT_WIDGET_APPEARANCE.large.blackAlpha;
   const rawLarge = raw.large || {};
   const rawSmall = raw.small || {};
+  const tone = Object.prototype.hasOwnProperty.call(WIDGET_TONE_PRESETS, raw.tone)
+    ? raw.tone
+    : DEFAULT_WIDGET_APPEARANCE.tone;
   return {
     iconVariant: [1, 2, 3, 4, 5, 6].includes(variantNum) ? variantNum : 1,
     iconOpacity: clampPct(raw.iconOpacity, DEFAULT_WIDGET_APPEARANCE.iconOpacity),
+    dynamicWallpaper: Boolean(raw.dynamicWallpaper),
+    tone,
     large: {
       opacity: clampPct(rawLarge.opacity, legacyOpacity),
       whiteAlpha: clampPct(rawLarge.whiteAlpha, legacyWhite),
@@ -4664,21 +5352,71 @@ function renderWidgetGlassSettingsUi() {
   if (statusEl) {
     const chosenLabel = variantMeta?.label || `Variante ${cfg.iconVariant}`;
     if (!hasNativeSwitcher) {
-      statusEl.textContent = `Vorschau: ${chosenLabel} (Launcher-Icon-Wechsel in der Android-App)`;
+      statusEl.textContent = chosenLabel;
     } else if (launcherStatus?.pending) {
-      statusEl.textContent = `Vorgemerkt: ${chosenLabel} — tippe „App-Icon jetzt übernehmen“ oder verlasse die App (falls Startbildschirm-Verknüpfung alt bleibt, einmal neu platzieren)`;
+      statusEl.textContent = `Vorgemerkt: ${chosenLabel}`;
     } else if (launcherStatus && Number.isFinite(launcherStatus.activeVariant)) {
       const activeLabel = entitlementService.getAppIconVariantMeta(launcherStatus.activeVariant)?.label || chosenLabel;
-      statusEl.textContent = `Im Launcher aktiv: ${activeLabel} (One UI: Verknüpfung auf Startbildschirm ggf. einmal neu aus App-Übersicht ziehen)`;
+      statusEl.textContent = `Aktiv: ${activeLabel}`;
     } else {
-      statusEl.textContent = `Ausgewählt: ${chosenLabel} — wechselt beim Verlassen der App`;
+      statusEl.textContent = chosenLabel;
     }
   }
 
+  const dynamicCheckbox = document.getElementById('setting-widget-dynamic-wallpaper');
+  if (dynamicCheckbox) {
+    dynamicCheckbox.checked = Boolean(cfg.dynamicWallpaper);
+  }
+  const toneGroup = document.getElementById('widget-glass-tone-group');
+  if (toneGroup) {
+    toneGroup.classList.toggle('is-dynamic-overridden', Boolean(cfg.dynamicWallpaper));
+    toneGroup.querySelectorAll('.widget-tone-btn').forEach((btn) => {
+      const isActive = btn.dataset.widgetTone === cfg.tone;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+  }
+
   const largePreview = document.getElementById('preview-large-widget');
+  const deckPreview = document.getElementById('preview-deck-widget');
+  const listPreview = document.getElementById('preview-list-widget');
   const streakPreview = document.getElementById('preview-streak-widget');
-  if (largePreview) largePreview.style.background = buildPreviewGlassGradient(cfg.large, false);
-  if (streakPreview) streakPreview.style.background = buildPreviewGlassGradient(cfg.small, !cfg.small.flameSwap);
+  const vocabWidgetPreviews = [largePreview, deckPreview, listPreview].filter(Boolean);
+  const resolvedTheme = resolveWidgetThemeFromAppearance(cfg);
+  const previewAlpha = (cfg.large.opacity / 100).toFixed(2);
+  const previewSmallAlpha = (cfg.small.opacity / 100).toFixed(2);
+  if (cfg.dynamicWallpaper) {
+    const dynBg = `rgba(246, 244, 238, ${previewAlpha})`;
+    const dynSmallBg = `rgba(246, 244, 238, ${previewSmallAlpha})`;
+    vocabWidgetPreviews.forEach((el) => {
+      el.style.background = dynBg;
+      el.style.color = '#1C1B18';
+    });
+    if (streakPreview) {
+      streakPreview.style.background = dynSmallBg;
+      streakPreview.style.color = '#1C1B18';
+    }
+  } else if (cfg.tone === 'paper' || cfg.tone === 'mist') {
+    const baseRgb = cfg.tone === 'paper' ? '246, 244, 238' : '233, 236, 239';
+    vocabWidgetPreviews.forEach((el) => {
+      el.style.background = `rgba(${baseRgb}, ${previewAlpha})`;
+      el.style.color = resolvedTheme.textHex;
+    });
+    if (streakPreview) {
+      streakPreview.style.background = `rgba(${baseRgb}, ${previewSmallAlpha})`;
+      streakPreview.style.color = resolvedTheme.textHex;
+    }
+  } else {
+    const darkGrad = buildPreviewGlassGradient(cfg.large, false);
+    vocabWidgetPreviews.forEach((el) => {
+      el.style.background = darkGrad;
+      el.style.color = '#F5F2EB';
+    });
+    if (streakPreview) {
+      streakPreview.style.background = buildPreviewGlassGradient(cfg.small, !cfg.small.flameSwap);
+      streakPreview.style.color = '#F5F2EB';
+    }
+  }
 
   const flamePreview = document.getElementById('preview-streak-flame');
   if (flamePreview) {
@@ -4697,6 +5435,8 @@ function applyWidgetAppearanceChange(patch = {}, { pushAndroid = true, target = 
   const next = {
     iconVariant: patch.iconVariant !== undefined ? patch.iconVariant : current.iconVariant,
     iconOpacity: patch.iconOpacity !== undefined ? patch.iconOpacity : current.iconOpacity,
+    dynamicWallpaper: patch.dynamicWallpaper !== undefined ? Boolean(patch.dynamicWallpaper) : current.dynamicWallpaper,
+    tone: patch.tone !== undefined ? patch.tone : current.tone,
     large: { ...current.large },
     small: { ...current.small },
   };
@@ -4743,6 +5483,7 @@ function applyWidgetAppearanceChange(patch = {}, { pushAndroid = true, target = 
       if (window.AndroidWidget && typeof window.AndroidWidget.setSmallWidgetFlameSwap === 'function') {
         window.AndroidWidget.setSmallWidgetFlameSwap(Boolean(normalized.small.flameSwap));
       }
+      pushUnifiedWidgetPayload();
     } catch {
       // ignore bridge errors in browser mode
     }
@@ -4761,6 +5502,10 @@ function saveSettingsFromModal({ silent = false } = {}) {
   state.settings.openaiApiKey = normalizeApiKey(document.getElementById('key-openai')?.value || '');
   state.settings.anthropicApiKey = normalizeApiKey(document.getElementById('key-anthropic')?.value || '');
   state.settings.elevenlabsApiKey = normalizeApiKey(document.getElementById('key-elevenlabs')?.value || '');
+  const customCtxInput = document.getElementById('setting-ai-custom-context');
+  if (customCtxInput && typeof uxAssistantController?.setCustomContext === 'function') {
+    uxAssistantController.setCustomContext(customCtxInput.value || '');
+  }
   const resetPassVal = document.getElementById('setting-reset-passcode')?.value;
   if (resetPassVal !== undefined) state.settings.resetPasscode = String(resetPassVal || '').trim();
   if (prevGemini !== state.settings.geminiApiKey) {
@@ -4770,6 +5515,10 @@ function saveSettingsFromModal({ silent = false } = {}) {
   const goalInputVal = document.getElementById('setting-daily-goal')?.value;
   if (goalInputVal !== undefined && goalInputVal !== '') {
     applyDailyGoalChange(goalInputVal, { rebuildDeck: true, silent: true });
+  }
+  const timeBudgetVal = document.getElementById('setting-daily-time-budget')?.value;
+  if (timeBudgetVal !== undefined) {
+    state.settings.dailyTimeBudgetMinutes = Math.max(0, Math.round(Number(timeBudgetVal) || 0));
   }
   state.settings.simulateFailure = document.getElementById('setting-simulate').value;
   state.settings.speechLang = document.getElementById('setting-speech-lang').value;
@@ -4836,6 +5585,182 @@ async function runFallbackDiagnostics() {
 // ============================================================================
 // STATS DASHBOARD MODAL
 // ============================================================================
+
+const STREAK_MONTH_NAMES = [
+  'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember',
+];
+const STREAK_WEEKDAYS_LONG = [
+  'Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag',
+];
+
+function parseLocalDateKey(key) {
+  const parts = String(key || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return new Date();
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function makeLocalDateKey(year, monthZero, day) {
+  return `${year}-${String(monthZero + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function renderStreakPage() {
+  const stage = document.getElementById('streak-page-stage');
+  if (!stage) return;
+
+  const todayKey = getTodayKey();
+  const todayDate = parseLocalDateKey(todayKey);
+
+  if (!ui.streakViewMonth) {
+    ui.streakViewMonth = { year: todayDate.getFullYear(), month: todayDate.getMonth() };
+  }
+  if (!ui.streakSelectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(ui.streakSelectedDate)) {
+    ui.streakSelectedDate = todayKey;
+  }
+
+  const vocabList = getAllVocab();
+  const calendarLog =
+    typeof vocabCalendarController?.getSnapshot === 'function' ? vocabCalendarController.getSnapshot() : {};
+  const todayWidget = getWidgetDailyWordsSnapshot();
+  const loopItems =
+    typeof dailyLoopController?.getTodayLoopItems === 'function' ? dailyLoopController.getTodayLoopItems() : [];
+  const plannedToday = [
+    ...(loopItems || []).map((it) => it?.word).filter(Boolean),
+    ...(todayWidget?.words || []).map((it) => it?.word).filter(Boolean),
+  ];
+
+  const snap = buildStreakCalendarSnapshot({
+    streak: state.streak || {},
+    progress: state.progress || {},
+    vocabList,
+    calendarLog,
+    todayPlannedWords: plannedToday,
+    todayKey,
+  });
+
+  const viewYear = ui.streakViewMonth.year;
+  const viewMonth = ui.streakViewMonth.month;
+  const monthLabel = `${STREAK_MONTH_NAMES[viewMonth]} ${viewYear}`;
+  const monthShortName = STREAK_MONTH_NAMES[viewMonth];
+  const monthDoneCount = snap.countDoneInMonth(viewYear, viewMonth);
+
+  const firstDay = new Date(viewYear, viewMonth, 1);
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const leadingBlanks = (firstDay.getDay() + 6) % 7;
+
+  let cellsHtml = '';
+  for (let i = 0; i < leadingBlanks; i++) {
+    cellsHtml += '<div class="streak-cal-cell" aria-hidden="true"></div>';
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const key = makeLocalDateKey(viewYear, viewMonth, day);
+    const done = snap.doneDates.has(key);
+    const isToday = key === todayKey;
+    const isFuture = key > todayKey;
+    const isSelected = key === ui.streakSelectedDate;
+
+    const classes = ['streak-cal-day'];
+    if (done) classes.push('is-done');
+    else if (isToday) classes.push('is-today-open');
+    else if (isFuture) classes.push('is-future');
+    else classes.push('is-inactive');
+    if (isSelected) classes.push('is-selected');
+
+    cellsHtml += `<div class="streak-cal-cell"><button type="button" class="${classes.join(' ')}" data-streak-date="${key}">${day}</button></div>`;
+  }
+
+  const detail = snap.getDayDetail(ui.streakSelectedDate);
+  const selDateObj = parseLocalDateKey(detail.key);
+  const detailHeading = `${STREAK_WEEKDAYS_LONG[selDateObj.getDay()]}, ${selDateObj.getDate()}. ${STREAK_MONTH_NAMES[selDateObj.getMonth()]}`;
+
+  const wordsHtml = detail.words.length
+    ? `<ul class="streak-detail-words">${detail.words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`
+    : '';
+
+  stage.innerHTML = `
+    <div class="streak-reading-column">
+      <section class="streak-hero-block" aria-label="Aktuelle Lernserie">
+        <div class="streak-hero-row">
+          <h1 class="streak-hero-count" id="streak-hero-count">${snap.streakDays} ${snap.streakDays === 1 ? 'Tag' : 'Tage'}</h1>
+          <button
+            type="button"
+            class="streak-toggle-pill ${snap.completedToday ? 'is-done' : ''}"
+            id="streak-today-action-btn"
+          >${snap.completedToday ? 'Heute erledigt' : 'Heute abschließen'}</button>
+        </div>
+        <div class="streak-meta-line">
+          <span>Längste Serie <strong>${snap.longestStreak} ${snap.longestStreak === 1 ? 'Tag' : 'Tage'}</strong></span>
+          <span><strong>${monthDoneCount} ${monthDoneCount === 1 ? 'Tag' : 'Tage'}</strong> im ${escapeHtml(monthShortName)}</span>
+          <button type="button" class="streak-stats-link" id="streak-open-stats-link">Detail-Statistiken →</button>
+        </div>
+      </section>
+
+      <section class="streak-calendar-block" aria-label="Monatskalender">
+        <div class="streak-cal-header">
+          <h2 class="streak-cal-title">${escapeHtml(monthLabel)}</h2>
+          <div class="streak-cal-nav">
+            <button type="button" class="streak-cal-nav-btn" id="streak-prev-month-btn" aria-label="Vorheriger Monat">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button type="button" class="streak-cal-nav-btn" id="streak-next-month-btn" aria-label="Nächster Monat">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="streak-cal-weekdays" aria-hidden="true">
+          <div class="streak-cal-weekday">Mo</div>
+          <div class="streak-cal-weekday">Di</div>
+          <div class="streak-cal-weekday">Mi</div>
+          <div class="streak-cal-weekday">Do</div>
+          <div class="streak-cal-weekday">Fr</div>
+          <div class="streak-cal-weekday">Sa</div>
+          <div class="streak-cal-weekday">So</div>
+        </div>
+
+        <div class="streak-cal-grid">${cellsHtml}</div>
+      </section>
+
+      <section class="streak-detail-block" aria-live="polite">
+        <div class="streak-detail-head">
+          <div class="streak-detail-date">${escapeHtml(detailHeading)}</div>
+          <div class="streak-detail-status ${detail.done ? 'is-done' : ''}">${escapeHtml(detail.statusLabel)}</div>
+        </div>
+        <p class="streak-detail-note">${escapeHtml(detail.note)}</p>
+        ${wordsHtml}
+      </section>
+    </div>
+  `;
+
+  stage.querySelector('#streak-today-action-btn')?.addEventListener('click', () => {
+    ui.rootMode = 'vocab';
+    switchToTab('today');
+    window.__toggleVocabFocusMode?.(true);
+  });
+
+  stage.querySelector('#streak-open-stats-link')?.addEventListener('click', () => {
+    openStatsModal();
+  });
+
+  stage.querySelector('#streak-prev-month-btn')?.addEventListener('click', () => {
+    const prev = new Date(viewYear, viewMonth - 1, 1);
+    ui.streakViewMonth = { year: prev.getFullYear(), month: prev.getMonth() };
+    renderStreakPage();
+  });
+
+  stage.querySelector('#streak-next-month-btn')?.addEventListener('click', () => {
+    const next = new Date(viewYear, viewMonth + 1, 1);
+    ui.streakViewMonth = { year: next.getFullYear(), month: next.getMonth() };
+    renderStreakPage();
+  });
+
+  stage.querySelectorAll('.streak-cal-day[data-streak-date]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.streakSelectedDate = btn.dataset.streakDate;
+      renderStreakPage();
+    });
+  });
+}
 
 function openStatsModal() {
   const modal = document.getElementById('stats-modal');
@@ -5676,18 +6601,190 @@ const uxAssistantController = createUxAssistantController({
     }
     return out;
   },
+  podcastTools: {
+    getLeechSummary: () =>
+      typeof vocabPodcastController !== 'undefined' && typeof vocabPodcastController.getLeechSummary === 'function'
+        ? vocabPodcastController.getLeechSummary()
+        : { count: 0, words: [] },
+    openStudio: (preset) =>
+      typeof vocabPodcastController !== 'undefined' && typeof vocabPodcastController.openStudio === 'function'
+        ? vocabPodcastController.openStudio(preset)
+        : null,
+    buildFromTool: (opts) =>
+      typeof vocabPodcastController !== 'undefined' && typeof vocabPodcastController.buildFromTool === 'function'
+        ? vocabPodcastController.buildFromTool(opts)
+        : null,
+    navigateToPodcast: () => {
+      setRootMode('vocab');
+      switchTab('podcast');
+    },
+  },
   showToast,
 });
+
+// ==================== VOKABEL-KONTEXTMENÜ (400ms LONG-PRESS / RECHTSKLICK) ====================
+let activeVocabMenuItem = null;
+
+function openVocabContextMenu(vocabItem, clientX, clientY) {
+  const menuEl = document.getElementById('vocab-context-menu');
+  const titleEl = document.getElementById('vocab-menu-title');
+  if (!menuEl || !vocabItem?.word) return;
+  activeVocabMenuItem = vocabItem;
+  if (titleEl) titleEl.textContent = vocabItem.word;
+  menuEl.classList.add('is-open');
+  menuEl.setAttribute('aria-hidden', 'false');
+
+  const rect = menuEl.getBoundingClientRect();
+  const pad = 12;
+  const left = Math.max(pad, Math.min(window.innerWidth - rect.width - pad, clientX));
+  const top = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, clientY));
+  menuEl.style.left = `${Math.round(left)}px`;
+  menuEl.style.top = `${Math.round(top)}px`;
+}
+
+function closeVocabContextMenu() {
+  const menuEl = document.getElementById('vocab-context-menu');
+  if (!menuEl) return;
+  menuEl.classList.remove('is-open');
+  menuEl.setAttribute('aria-hidden', 'true');
+  activeVocabMenuItem = null;
+}
+
+function copyWordToClipboard(text) {
+  const val = String(text || '').trim();
+  if (!val) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(
+      () => showToast(`„${val}“ kopiert`),
+      () => fallbackCopyText(val)
+    );
+  } else {
+    fallbackCopyText(val);
+  }
+}
+
+function fallbackCopyText(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast(`„${text}“ kopiert`);
+  } catch {
+    showToast('Kopieren nicht möglich');
+  }
+}
 
 const fsrsOptimizerController = createFsrsOptimizerController({
   schedulerService: defaultSchedulerService,
   getProgressMap: () => state.progress || {},
   getDailyLoopSrsMap: () =>
     typeof dailyLoopController !== 'undefined' ? dailyLoopController.getSnapshot()?.srsById || {} : {},
+  getArchivedLogs: () => getCachedFsrsReviewLogs(),
   onStateChange: () => {
     renderFsrsOptimizerSettingsUi();
   },
 });
+
+function normalizeAiPos(rawPos) {
+  const val = String(rawPos || '').trim().toLowerCase();
+  if (val.startsWith('verb') || val === 'v') return 'Verb';
+  if (val.startsWith('nom') || val.startsWith('noun') || val.startsWith('subst') || val === 'n') return 'Nomen';
+  if (val.startsWith('adj')) return 'Adjektiv';
+  if (val.startsWith('adv')) return 'Adverb';
+  if (val.startsWith('konn') || val.startsWith('conj') || val.startsWith('link')) return 'Konnektor';
+  return 'Verb';
+}
+
+function normalizeAiLevel(rawLevel) {
+  const up = String(rawLevel || '').trim().toUpperCase();
+  return ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(up) ? up : 'B1';
+}
+
+async function requestVocabAiCompletion({ word = '', translation = '', language = 'en' } = {}) {
+  const cleanWord = String(word || '').trim();
+  const cleanTrans = String(translation || '').trim();
+  if (!cleanWord && !cleanTrans) {
+    showToast('Bitte zuerst ein Wort oder eine deutsche Übersetzung eingeben.');
+    return null;
+  }
+  const langCode = normalizeLangCode(language || getPrimaryLearningLang(), getPrimaryLearningLang());
+  const langMeta = getLanguageMeta(langCode, getCustomLanguages());
+  const langName = langMeta?.nameDe || langCode.toUpperCase();
+
+  const localMatch = () => {
+    const needleW = cleanWord.toLowerCase();
+    const needleT = cleanTrans.toLowerCase();
+    const found = getAllVocab().find((item) => {
+      if (normalizeLangCode(item.language, 'en') !== langCode) return false;
+      if (needleW && String(item.word || '').trim().toLowerCase() === needleW) return true;
+      if (needleT && String(item.translation || '').trim().toLowerCase().includes(needleT)) return true;
+      return false;
+    });
+    if (!found) return null;
+    return {
+      word: found.word || cleanWord,
+      translation: found.translation || cleanTrans,
+      phonetic: found.phonetic || '',
+      pos: normalizeAiPos(found.pos),
+      level: normalizeAiLevel(found.level),
+      example: found.example || '',
+      mnemonic: found.mnemonic || '',
+      imagePrompt: found.imagePrompt || '',
+      _localOnly: true,
+    };
+  };
+
+  const systemPrompt =
+    'Du bist ein präziser Vokabel-Redakteur für Oberstufen-Lernkarten. Ergänze fehlende Felder sauber und idiomatisch.';
+  const userPrompt = `Sprache: ${langName} (${langCode.toUpperCase()}).
+Gegebenes Zielwort: "${cleanWord || '(noch leer — aus deutscher Bedeutung ableiten)'}"
+Gegebene deutsche Übersetzung: "${cleanTrans || '(noch leer — präzise ins Deutsche übersetzen)'}"
+
+Antworte als JSON-Objekt mit genau diesen Schlüsseln:
+{
+  "word": "korrektes Wort in der Zielsprache (Kleinschreibung außer Nomen/Eigenname)",
+  "translation": "1-3 prägnante deutsche Bedeutungen, kommagetrennt",
+  "phonetic": "IPA-Lautschrift in Schrägstrichen, z. B. /əˈbɒlɪʃ/",
+  "pos": "genau einer von: Verb, Nomen, Adjektiv, Adverb, Konnektor",
+  "level": "genau einer von: A1, A2, B1, B2, C1, C2",
+  "example": "ein natürlicher Beispielsatz in der Zielsprache, der das Wort klar verwendet",
+  "mnemonic": "eine kurze, bildhafte deutsche Eselsbrücke (1 Satz)",
+  "imagePrompt": "short vivid English metaphor scene without any text or letters"
+}`;
+
+  try {
+    const res = await routeStructuredJson(systemPrompt, userPrompt, state.settings, localMatch);
+    const data = res?.data;
+    if (!data || (!data.word && !data.translation)) {
+      showToast('KI-Vervollständigung derzeit nicht erreichbar (offline oder ohne API-Zugang).');
+      return null;
+    }
+    const normalized = {
+      word: String(data.word || cleanWord).trim(),
+      translation: String(data.translation || cleanTrans).trim(),
+      phonetic: String(data.phonetic || '').trim(),
+      pos: normalizeAiPos(data.pos),
+      level: normalizeAiLevel(data.level),
+      example: String(data.example || '').trim(),
+      mnemonic: String(data.mnemonic || '').trim(),
+      imagePrompt: String(data.imagePrompt || '').trim(),
+    };
+    showToast(
+      res.tier === 3
+        ? 'Aus vorhandenem Wortschatz vervollständigt'
+        : `Mit ${res.provider || 'KI'} vervollständigt`
+    );
+    return normalized;
+  } catch (err) {
+    showToast(`KI-Vervollständigung fehlgeschlagen: ${err?.message || 'Unbekannter Fehler'}`);
+    return null;
+  }
+}
 
 const dailyLoopController = createDailyLoopController({
   getAllVocab,
@@ -5709,12 +6806,14 @@ const dailyLoopController = createDailyLoopController({
   showToast,
   getUnifiedStreak: getUnifiedStreakSnapshot,
   getWidgetDailyWords: getWidgetDailyWordsSnapshot,
+  onSyncWidgetPayload: pushUnifiedWidgetPayload,
   onCardReviewed: () => {
     bumpStreak();
     fsrsOptimizerController.notifyReviewRecorded();
     persistState();
   },
   onStateChanged: () => renderHeaderStats(),
+  onAiCompleteVocab: (draft) => requestVocabAiCompletion(draft),
 });
 
 const bookReaderController = createBookReaderController({
@@ -5878,6 +6977,33 @@ const grammarChaptersUi = createGrammarChaptersUi({
   showToast,
 });
 
+const grammarCompassUi = createGrammarCompassUi({
+  grammarTracker: grammarTrackerController,
+  getRules: () => grammarTrackerController.getRules(),
+  onOpenRuleChapter: (ruleId) => {
+    ui.rootMode = 'grammar';
+    grammarDashboard?.setView('chapters');
+    grammarChaptersUi.openChapterByRuleId(ruleId);
+  },
+  onTracked: () => {
+    bumpStreak(1, 'grammar');
+    persistState();
+    learnerProfileController.refresh?.();
+    renderAll();
+  },
+  showToast,
+});
+
+const openGrammarCompass = (ruleId = null) => {
+  ui.rootMode = 'grammar';
+  ui.grammarSection = 'compass';
+  grammarDashboard?.setView('compass');
+  renderAll();
+  if (ruleId) {
+    grammarCompassUi.openForRule(ruleId);
+  }
+};
+
 const grammarVaultUi = createGrammarVaultUi({
   grammarTracker: grammarTrackerController,
   getRules: () => grammarTrackerController.getRules(),
@@ -5887,6 +7013,7 @@ const grammarVaultUi = createGrammarVaultUi({
     grammarDashboard?.setView('chapters');
     grammarChaptersUi.openChapterByRuleId(ruleId);
   },
+  onOpenCompass: openGrammarCompass,
   onTracked: () => {
     bumpStreak(1, 'grammar');
     persistState();
@@ -5903,9 +7030,11 @@ grammarDashboard = createGrammarDashboard({
   getVaultMistakeCount: () => grammarTrackerController.getVaultSummary().windowMistakeCount,
   onStartDrill: startGrammarLiveDrill,
   onStartQuickCheck: launchVaultQuickCheck,
+  onOpenCompass: openGrammarCompass,
   renderSubmissions: (mountEl) => grammarSubmissionsUi.render(mountEl),
   renderVault: (mountEl) => grammarVaultUi.render(mountEl),
   renderChapters: (mountEl) => grammarChaptersUi.render(mountEl),
+  renderCompass: (mountEl) => grammarCompassUi.render(mountEl),
   onViewChange: (view) => {
     if (ui.grammarSection !== 'quickcheck' || view !== 'chapters') {
       ui.grammarSection = view;
@@ -6073,15 +7202,20 @@ const vocabPodcastController = createVocabPodcastController({
   getUserProgress: () => state.progress || {},
   getDailyLoopItems: () => dailyLoopController.getTodayLoopItems(),
   getAllLoopItems: () => dailyLoopController.getOptedInItems(),
+  getDailyLoopSrsMap: () =>
+    typeof dailyLoopController !== 'undefined' ? dailyLoopController.getSnapshot()?.srsById || {} : {},
   getSettings: () => state.settings,
   getActiveLanguages,
   getCustomLanguages,
+  getCustomAiContext: () => uxAssistantController?.getCustomContext?.() || '',
   onPodcastCompleted: () => dailyLoopController.markPodcastListened(),
   onContextChanged: (ctx) => uxAssistantController.setActiveLearningContext(ctx),
+  onOpenChatWithPrompt: (promptText) => uxAssistantController.openWithPrompt(promptText),
   showToast,
 });
 
 function resolveMainTab(viewId, engineMode = 'classic') {
+  if (viewId === 'streak') return 'streak';
   if (viewId === 'loop' || (viewId === 'daily' && engineMode !== 'ash')) return 'today';
   if (viewId === 'triage' || viewId === 'manager' || viewId === 'folders') return 'learn';
   if (viewId === 'reader') return 'reader';
@@ -6195,11 +7329,14 @@ function switchToTab(target) {
   } else if (target === 'daily') {
     nextView = 'daily';
     nextMode = ui.dailyEngineMode === 'ash' ? 'ash' : 'classic';
+  } else if (target === 'streak') {
+    nextView = 'streak';
   }
   ui.activeTab = nextView;
   ui.dailyEngineMode = nextMode;
   if (!(['loop', 'triage'].includes(nextView) || (nextView === 'daily' && nextMode === 'classic'))) {
     window.__toggleLearningFullscreen?.(false);
+    window.__toggleVocabFocusMode?.(false);
   }
   stopAllAudio();
   closeExampleWordPopover();
@@ -6217,7 +7354,7 @@ if (typeof window !== 'undefined') {
       return;
     }
     const allowed = new Set([
-      'today', 'learn', 'reader', 'podcast', 'abitur',
+      'today', 'learn', 'reader', 'podcast', 'abitur', 'streak',
       'daily', 'daily-classic', 'daily-review', 'daily-ash', 'triage', 'folders', 'manager', 'loop', 'feed',
     ]);
     if (allowed.has(tabName)) {
@@ -6282,16 +7419,240 @@ function renderAll() {
   } else if (ui.activeTab === 'podcast') {
     vocabPodcastController.render(document.getElementById('podcast-stage'));
   } else if (ui.activeTab === 'abitur') {
-    abiturController.render();
-    oralExamController.render(document.getElementById('oral-exam-stage'));
-    wordUpgradeController.render(document.getElementById('word-upgrade-stage'));
+    const sec = ui.abiturSection || 'tasks';
+    document.querySelectorAll('#abitur-section-tabs [data-abi-section]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.abiSection === sec);
+    });
+    document.getElementById('abitur-mode-bar')?.classList.toggle('hidden', sec !== 'tasks');
+    document.getElementById('abitur-stage')?.classList.toggle('hidden', sec !== 'tasks');
+    document.getElementById('oral-exam-stage')?.classList.toggle('hidden', sec !== 'oral');
+    document.getElementById('word-upgrade-stage')?.classList.toggle('hidden', sec !== 'upgrade');
+    if (sec === 'tasks') {
+      abiturController.render();
+    } else if (sec === 'oral') {
+      oralExamController.render(document.getElementById('oral-exam-stage'));
+    } else if (sec === 'upgrade') {
+      wordUpgradeController.render(document.getElementById('word-upgrade-stage'));
+    }
   } else if (ui.activeTab === 'feed') {
     dopamineFeedController.render(document.getElementById('feed-stage'));
+  } else if (ui.activeTab === 'streak') {
+    renderStreakPage();
   }
 }
 
 function wireStaticEvents() {
-  // Grundseiten-Schieberegler oben rechts (Vokabeln | Grammatik)
+  const sidebarEl = document.getElementById('app-sidebar');
+  const sidebarBackdropEl = document.getElementById('sidebar-backdrop');
+
+  const clearMobileSidebarDragStyles = () => {
+    if (sidebarEl) {
+      sidebarEl.classList.remove('no-transition');
+      sidebarEl.style.transform = '';
+    }
+    if (sidebarBackdropEl) {
+      sidebarBackdropEl.classList.remove('no-transition');
+      sidebarBackdropEl.style.opacity = '';
+    }
+  };
+
+  const closeMobileSidebar = () => {
+    clearMobileSidebarDragStyles();
+    document.body.classList.remove('sidebar-mobile-open');
+    document.getElementById('mobile-sidebar-open-btn')?.setAttribute('aria-expanded', 'false');
+  };
+
+  const openMobileSidebar = () => {
+    // Zwei-Vorhänge-Exklusivität: Öffnen des linken Menüs schließt offenen Kurs-Chat sofort
+    window.__closeKursChatDrawer?.();
+    clearMobileSidebarDragStyles();
+    document.body.classList.add('sidebar-mobile-open');
+    document.getElementById('mobile-sidebar-open-btn')?.setAttribute('aria-expanded', 'true');
+  };
+
+  if (typeof window !== 'undefined') {
+    window.__closeMobileSidebar = closeMobileSidebar;
+    window.__openMobileSidebar = openMobileSidebar;
+  }
+
+  const toggleSidebar = () => {
+    const isMobile = window.matchMedia('(max-width: 860px)').matches;
+    if (isMobile) {
+      if (document.body.classList.contains('sidebar-mobile-open')) {
+        closeMobileSidebar();
+      } else {
+        openMobileSidebar();
+      }
+    } else {
+      const nextCollapsed = !document.body.classList.contains('sidebar-collapsed');
+      document.body.classList.toggle('sidebar-collapsed', nextCollapsed);
+      document.getElementById('sidebar-collapse-btn')?.setAttribute('aria-expanded', nextCollapsed ? 'false' : 'true');
+      try {
+        sessionStorage.setItem('indexos_sidebar_collapsed', nextCollapsed ? '1' : '0');
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  // Mobiler linker Vorhang: 1:1 translate3d Wischgeste (Android/iOS-System-Zurück-sicher ab 16–56px links)
+  let leftCurtainDrag = null;
+  const isMobileViewport = () => window.matchMedia('(max-width: 860px)').matches;
+  const hasHorizontalScrollParent = (node) => {
+    let el = node;
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.scrollWidth > el.clientWidth + 4) {
+        const ov = getComputedStyle(el).overflowX;
+        if (ov === 'auto' || ov === 'scroll') return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  };
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!isMobileViewport() || !sidebarEl || !sidebarBackdropEl) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (document.body.classList.contains('vocab-focus-mode')) return;
+    if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+
+    const isOpen = document.body.classList.contains('sidebar-mobile-open');
+    const sidebarW = Math.max(240, sidebarEl.getBoundingClientRect().width || 276);
+
+    if (!isOpen) {
+      // System-Zurück-Schutz: äußerste 0–15px Kante auf Android/iOS bewusst aussparen
+      if (e.clientX < 16 || e.clientX > 56) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], .ux-chat-drawer, .ux-right-edge-zone, .dl-card-stage, #active-flashcard')) {
+        return;
+      }
+      if (hasHorizontalScrollParent(e.target)) return;
+      leftCurtainDrag = {
+        mode: 'open',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocityX: 0,
+        engaged: false,
+        width: sidebarW,
+        tx: -sidebarW,
+      };
+    } else if (sidebarEl.contains(e.target) && !e.target.closest('input, textarea, select')) {
+      leftCurtainDrag = {
+        mode: 'close',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocityX: 0,
+        engaged: false,
+        width: sidebarW,
+        tx: 0,
+      };
+    }
+  });
+
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!leftCurtainDrag || e.pointerId !== leftCurtainDrag.pointerId) return;
+      const dx = e.clientX - leftCurtainDrag.startX;
+      const dy = e.clientY - leftCurtainDrag.startY;
+
+      if (!leftCurtainDrag.engaged) {
+        if (Math.hypot(dx, dy) < 12) return;
+        const isValidHoriz =
+          leftCurtainDrag.mode === 'open'
+            ? dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.15
+            : dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.15;
+        if (!isValidHoriz) {
+          leftCurtainDrag = null;
+          return;
+        }
+        leftCurtainDrag.engaged = true;
+        if (leftCurtainDrag.mode === 'open') {
+          window.__closeKursChatDrawer?.();
+        }
+        sidebarEl.classList.add('no-transition');
+        sidebarBackdropEl.classList.add('no-transition');
+      }
+
+      if (e.cancelable) e.preventDefault();
+      const now = performance.now();
+      const dt = Math.max(1, now - leftCurtainDrag.lastTime);
+      leftCurtainDrag.velocityX = (e.clientX - leftCurtainDrag.lastX) / dt;
+      leftCurtainDrag.lastX = e.clientX;
+      leftCurtainDrag.lastTime = now;
+
+      const w = leftCurtainDrag.width;
+      const tx =
+        leftCurtainDrag.mode === 'open'
+          ? Math.min(0, Math.max(-w, -w + dx))
+          : Math.min(0, Math.max(-w, dx));
+      leftCurtainDrag.tx = tx;
+      sidebarEl.style.transform = `translate3d(${tx}px, 0, 0)`;
+      const progress = Math.max(0, Math.min(1, 1 + tx / w));
+      sidebarBackdropEl.style.opacity = String(progress);
+    },
+    { passive: false }
+  );
+
+  const finishLeftCurtainDrag = (e) => {
+    if (!leftCurtainDrag || e.pointerId !== leftCurtainDrag.pointerId) return;
+    const st = leftCurtainDrag;
+    leftCurtainDrag = null;
+    if (!st.engaged) return;
+
+    if (st.mode === 'open') {
+      const pulled = st.width + st.tx;
+      if (pulled > 55 || st.velocityX > 0.35) {
+        openMobileSidebar();
+      } else {
+        closeMobileSidebar();
+      }
+    } else {
+      const pushed = -st.tx;
+      if (pushed > 65 || st.velocityX < -0.35) {
+        closeMobileSidebar();
+      } else {
+        openMobileSidebar();
+      }
+    }
+  };
+  document.addEventListener('pointerup', finishLeftCurtainDrag);
+  document.addEventListener('pointercancel', finishLeftCurtainDrag);
+
+  try {
+    if (sessionStorage.getItem('indexos_sidebar_collapsed') === '1') {
+      document.body.classList.add('sidebar-collapsed');
+      document.getElementById('sidebar-collapse-btn')?.setAttribute('aria-expanded', 'false');
+    }
+  } catch {
+    // ignore
+  }
+
+  document.getElementById('sidebar-collapse-btn')?.addEventListener('click', toggleSidebar);
+  document.getElementById('mobile-sidebar-open-btn')?.addEventListener('click', toggleSidebar);
+  document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+  document.getElementById('mobile-brand-btn')?.addEventListener('click', () => {
+    ui.rootMode = 'vocab';
+    switchToTab('today');
+    window.__toggleVocabFocusMode?.(true);
+    closeMobileSidebar();
+  });
+  document.getElementById('mobile-world-toggle-btn')?.addEventListener('click', () => {
+    const nextIsGrammar = ui.rootMode !== 'grammar';
+    ui.rootMode = nextIsGrammar ? 'grammar' : 'vocab';
+    if (nextIsGrammar) {
+      ui.grammarSection = 'home';
+      grammarDashboard?.setView('home');
+    }
+    renderAll();
+  });
+
+  // Grundseiten-Schieberegler direkt unter INDEX OS (Vokabeln | Grammatik — stationär!)
   const rootSliderEl = document.getElementById('root-mode-slider');
   if (rootSliderEl && !rootModeSlider) {
     rootModeSlider = createSegmentedSlider({
@@ -6305,50 +7666,111 @@ function wireStaticEvents() {
         { id: 'grammar', label: 'Grammatik', tone: 'grammar' },
       ],
       onChange: (nextRoot) => {
-        ui.rootMode = nextRoot === 'grammar' ? 'grammar' : 'vocab';
+        const nextIsGrammar = nextRoot === 'grammar';
+        ui.rootMode = nextIsGrammar ? 'grammar' : 'vocab';
+        if (nextIsGrammar) {
+          ui.grammarSection = 'home';
+          grammarDashboard?.setView('home');
+        }
         renderAll();
       },
     });
   }
 
-  // Baugleicher Schieberegler unten in der Grammatik-Grundseite
+  const selectGrammarSection = (section) => {
+    ui.rootMode = 'grammar';
+    ui.grammarSection = section || 'home';
+    if (section === 'quickcheck') {
+      grammarDashboard?.setView('chapters');
+      renderAll();
+      grammarChaptersUi.startDiagnostic('all');
+    } else {
+      grammarDashboard?.setView(section || 'home');
+      renderAll();
+    }
+    closeMobileSidebar();
+  };
+
+  // Grammatik-Einträge in der linken Seitenleiste
+  document.querySelectorAll('#grammar-sidebar-nav .sidebar-nav-item[data-grammar-section]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectGrammarSection(btn.dataset.grammarSection || 'home');
+    });
+  });
+
+  // Baugleicher Schieberegler unten in der Grammatik-Grundseite (Synchronisiert)
   const grammarSliderEl = document.getElementById('grammar-bottom-slider');
   if (grammarSliderEl && !grammarBottomSlider) {
     grammarBottomSlider = createSegmentedSlider({
       container: grammarSliderEl,
       ariaLabel: 'Grammatik-Bereiche',
-      value: ui.grammarSection || 'overview',
+      value: ui.grammarSection || 'home',
       tone: 'grammar',
       options: [
-        { id: 'overview', label: 'Baustellen', tone: 'grammar' },
-        { id: 'quickcheck', label: '2-Min.-Check', tone: 'grammar' },
-        { id: 'vault', label: 'Error Vault', tone: 'grammar' },
+        { id: 'home', label: 'Übersicht', tone: 'grammar' },
+        { id: 'compass', label: 'Kompass', tone: 'grammar' },
         { id: 'chapters', label: 'Kapitel', tone: 'grammar' },
+        { id: 'quickcheck', label: '2-Min.-Check', tone: 'grammar' },
+        { id: 'overview', label: 'Baustellen', tone: 'grammar' },
+        { id: 'vault', label: 'Vault', tone: 'grammar' },
       ],
-      onChange: (section) => {
-        ui.rootMode = 'grammar';
-        ui.grammarSection = section;
-        if (section === 'quickcheck') {
-          grammarDashboard?.setView('chapters');
-          renderAll();
-          grammarChaptersUi.startDiagnostic('all');
-        } else {
-          grammarDashboard?.setView(section);
-          renderAll();
-        }
-      },
+      onChange: (section) => selectGrammarSection(section),
     });
   }
+
+  // Abitur-Arbeitsbereich umschalten (Aufgaben 15-25 Min. | Mündlich | Ausdruck-Upgrade)
+  document.querySelectorAll('#abitur-section-tabs [data-abi-section]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.abiturSection = btn.dataset.abiSection || 'tasks';
+      renderAll();
+    });
+  });
+
+  // Aufklapp-Menüs in der Wortliste sauber schließen (bei Auswahl oder Klick außerhalb)
+  const closeManagerDropdowns = (exceptEl = null) => {
+    document.querySelectorAll('.action-dropdown[open]').forEach((el) => {
+      if (el !== exceptEl) el.removeAttribute('open');
+    });
+  };
+  document.querySelectorAll('.action-dropdown').forEach((dd) => {
+    dd.addEventListener('toggle', () => {
+      if (dd.open) closeManagerDropdowns(dd);
+    });
+    dd.querySelectorAll('.action-dropdown-item').forEach((item) => {
+      item.addEventListener('click', () => dd.removeAttribute('open'));
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.action-dropdown')) {
+      closeManagerDropdowns();
+    }
+  });
 
   // Navigation Tabs (5 fixed HIG main tabs + sub-segments + brand/streak shortcuts)
   document.getElementById('brand-btn').addEventListener('click', () => {
     ui.rootMode = 'vocab';
     switchToTab('today');
+    window.__toggleVocabFocusMode?.(true);
+    closeMobileSidebar();
   });
-  document.getElementById('streak-chip')?.addEventListener('click', openStatsModal);
+  document.getElementById('streak-chip')?.addEventListener('click', () => {
+    const todayDate = parseLocalDateKey(getTodayKey());
+    ui.rootMode = 'vocab';
+    ui.streakViewMonth = { year: todayDate.getFullYear(), month: todayDate.getMonth() };
+    ui.streakSelectedDate = getTodayKey();
+    switchToTab('streak');
+    closeMobileSidebar();
+  });
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      switchToTab(btn.dataset.tab);
+      const targetTab = btn.dataset.tab;
+      switchToTab(targetTab);
+      if (targetTab === 'today') {
+        window.__toggleVocabFocusMode?.(true);
+      } else {
+        window.__toggleVocabFocusMode?.(false);
+      }
+      closeMobileSidebar();
     });
   });
   document.querySelectorAll('.subnav-btn').forEach((btn) => {
@@ -6357,6 +7779,8 @@ function wireStaticEvents() {
       switchToTab(btn.dataset.subview);
     });
   });
+  document.getElementById('settings-btn')?.addEventListener('click', closeMobileSidebar);
+  document.getElementById('vocab-focus-btn')?.addEventListener('click', closeMobileSidebar);
 
   document.getElementById('mode-ash-btn')?.addEventListener('click', () => {
     ui.dailyEngineMode = 'ash';
@@ -6741,8 +8165,11 @@ function wireStaticEvents() {
     ui.managerLevel = 'ALL';
     ui.managerPos = 'ALL';
     ui.managerSort = 'default';
-    ui.managerVisibleCount = 40;
+    ui.managerVisibleCount = 25;
+    ui.managerFrVisibleCount = 25;
     document.getElementById('manager-search').value = '';
+    const statusSel = document.getElementById('manager-status-select');
+    if (statusSel) statusSel.value = 'all';
     document.getElementById('manager-level-select').value = 'ALL';
     document.getElementById('manager-pos-select').value = 'ALL';
     document.getElementById('manager-sort-select').value = 'default';
@@ -6757,9 +8184,11 @@ function wireStaticEvents() {
     ui.managerStatus = 'all';
     ui.managerLevel = 'ALL';
     ui.managerPos = 'ALL';
-    ui.managerVisibleCount = 40;
+    ui.managerVisibleCount = 25;
     ui.expandedWordId = pick.id;
     document.getElementById('manager-search').value = pick.word;
+    const statusSel = document.getElementById('manager-status-select');
+    if (statusSel) statusSel.value = 'all';
     document.getElementById('manager-level-select').value = 'ALL';
     document.getElementById('manager-pos-select').value = 'ALL';
     renderManager();
@@ -6808,19 +8237,29 @@ function wireStaticEvents() {
     renderAll();
     showToast(`${changed} gefilterte Vokabel(n) in deinen Aktiv-Wortschatz übernommen!`);
   });
+  document.getElementById('manager-status-select')?.addEventListener('change', (e) => {
+    ui.managerStatus = e.target.value || 'all';
+    ui.managerVisibleCount = 25;
+    ui.managerFrVisibleCount = 25;
+    ui.managerVisibleByLang = {};
+    renderManager();
+  });
   document.getElementById('manager-level-select').addEventListener('change', (e) => {
     ui.managerLevel = e.target.value;
-    ui.managerVisibleCount = 40;
+    ui.managerVisibleCount = 25;
+    ui.managerFrVisibleCount = 25;
     renderManager();
   });
   document.getElementById('manager-pos-select').addEventListener('change', (e) => {
     ui.managerPos = e.target.value;
-    ui.managerVisibleCount = 40;
+    ui.managerVisibleCount = 25;
+    ui.managerFrVisibleCount = 25;
     renderManager();
   });
   document.getElementById('manager-sort-select').addEventListener('change', (e) => {
     ui.managerSort = e.target.value;
-    ui.managerVisibleCount = 40;
+    ui.managerVisibleCount = 25;
+    ui.managerFrVisibleCount = 25;
     renderManager();
   });
   document.getElementById('reset-mastered-btn').addEventListener('click', () => {
@@ -6837,16 +8276,20 @@ function wireStaticEvents() {
     addForm.classList.toggle('hidden');
   });
   document.getElementById('export-json-btn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(getAllVocab(), null, 2)], {
-      type: 'application/json',
+    const allWords = getAllVocab();
+    const blob = new Blob([JSON.stringify(allWords, null, 2)], {
+      type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `oxford5000-vocab-${getAllVocab().length}.json`;
+    a.download = `index-os-vocab-${allWords.length}.json`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    showToast(`⬇ ${getAllVocab().length} Vokabeln als JSON exportiert`);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`${allWords.length} Vokabeln als JSON exportiert`);
   });
 
   document.getElementById('export-csv-btn')?.addEventListener('click', () => {
@@ -6864,18 +8307,18 @@ function wireStaticEvents() {
       if (ui.managerPos !== 'ALL' && w.pos !== ui.managerPos) return false;
       if (!q) return true;
       return (
-        w.word.toLowerCase().includes(q) ||
-        w.translation.toLowerCase().includes(q) ||
-        (w.example || '').toLowerCase().includes(q)
+        String(w.word || '').toLowerCase().includes(q) ||
+        String(w.translation || '').toLowerCase().includes(q) ||
+        String(w.example || '').toLowerCase().includes(q)
       );
     });
-    const csvEsc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = ['Word', 'Phonetic', 'Level', 'POS', 'Scope', 'Translation', 'Example', 'Mnemonic'].join(',');
     const body = rows
       .map((w) =>
         [
           w.word,
-          w.phonetic,
+          w.ipa || w.phonetic || '',
           w.level,
           w.pos,
           state.progress[w.id]?.vocabScope === 'active' ? 'Aktiv' : 'Passiv',
@@ -6893,10 +8336,13 @@ function wireStaticEvents() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `oxford5000-export-${rows.length}.csv`;
+    a.download = `index-os-export-${rows.length}.csv`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    showToast(`${rows.length} Vokabeln als Anki/Excel-CSV exportiert`);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`${rows.length} Vokabeln als CSV exportiert`);
   });
   const importFileInput = document.getElementById('import-json-file');
   document.getElementById('import-json-btn').addEventListener('click', () => {
@@ -7096,6 +8542,42 @@ function wireStaticEvents() {
     activateSettingsTab('widgets');
   });
 
+  document.getElementById('add-word-ai-fill-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const wordEl = document.getElementById('new-word');
+    const transEl = document.getElementById('new-translation');
+    const langEl = document.getElementById('new-lang');
+    const posEl = document.getElementById('new-pos');
+    const levelEl = document.getElementById('new-level');
+    const exampleEl = document.getElementById('new-example');
+    const mnemEl = document.getElementById('new-mnemonic');
+    const imgEl = document.getElementById('new-image-prompt');
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'KI vervollständigt…';
+    try {
+      const filled = await requestVocabAiCompletion({
+        word: wordEl?.value || '',
+        translation: transEl?.value || '',
+        language: langEl?.value || getPrimaryLearningLang(),
+      });
+      if (filled) {
+        if (wordEl && filled.word) wordEl.value = filled.word;
+        if (transEl && filled.translation) transEl.value = filled.translation;
+        if (posEl && filled.pos) posEl.value = filled.pos;
+        if (levelEl && filled.level) levelEl.value = filled.level;
+        if (exampleEl && filled.example) exampleEl.value = filled.example;
+        if (mnemEl && filled.mnemonic) mnemEl.value = filled.mnemonic;
+        if (imgEl && filled.imagePrompt) imgEl.value = filled.imagePrompt;
+        addForm.dataset.aiPhonetic = filled.phonetic || '';
+        triggerHaptic('success');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+    }
+  });
+
   document.getElementById('cancel-add-word-btn').addEventListener('click', () => {
     addForm.classList.add('hidden');
   });
@@ -7113,7 +8595,7 @@ function wireStaticEvents() {
       id: `custom-${language}-${Date.now()}`,
       language,
       word,
-      phonetic: '',
+      phonetic: (addForm.dataset.aiPhonetic || '').trim(),
       pos: document.getElementById('new-pos').value,
       level: document.getElementById('new-level').value,
       translation,
@@ -7121,6 +8603,7 @@ function wireStaticEvents() {
       mnemonic: document.getElementById('new-mnemonic').value.trim(),
       imagePrompt: document.getElementById('new-image-prompt').value.trim(),
     });
+    delete addForm.dataset.aiPhonetic;
     addForm.reset();
     populateLanguageSelects();
     const newLangEl = document.getElementById('new-lang');
@@ -7199,6 +8682,54 @@ function wireStaticEvents() {
   });
 
   // KI-Co-Pilot Buttons im Vokabel-Editor (schreiben direkt in editierbare Felder!)
+  document.getElementById('ed-ai-autofill-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'KI vervollständigt…';
+    try {
+      const filled = await requestVocabAiCompletion({
+        word: document.getElementById('ed-word')?.value || '',
+        translation: document.getElementById('ed-translation')?.value || '',
+        language: document.getElementById('ed-lang')?.value || getPrimaryLearningLang(),
+      });
+      if (filled) {
+        const setVal = (id, v) => {
+          const el = document.getElementById(id);
+          if (el && v) el.value = v;
+        };
+        setVal('ed-word', filled.word);
+        setVal('ed-phonetic', filled.phonetic);
+        setVal('ed-translation', filled.translation);
+        setVal('ed-pos', filled.pos === 'Konnektor' ? 'Adverb' : filled.pos);
+        setVal('ed-level', filled.level);
+        setVal('ed-example', filled.example);
+        setVal('ed-mnemonic', filled.mnemonic);
+        setVal('ed-image-prompt', filled.imagePrompt);
+        const folders = getAllFolders();
+        const inferredFolder = inferDefaultFolderId(
+          {
+            word: filled.word,
+            translation: filled.translation,
+            example: filled.example,
+            pos: filled.pos,
+            level: filled.level,
+          },
+          folders
+        );
+        const folderSel = document.getElementById('ed-folder');
+        if (folderSel && inferredFolder && !document.getElementById('ed-word-id')?.value) {
+          folderSel.value = inferredFolder;
+        }
+        triggerHaptic('success');
+        showToast('Felder automatisch vervollständigt');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+    }
+  });
+
   document.getElementById('ed-ai-mnemonic-btn')?.addEventListener('click', async () => {
     const draftVocab = {
       word: document.getElementById('ed-word').value.trim() || 'word',
@@ -7595,6 +9126,7 @@ function wireStaticEvents() {
     if (e.target === statsModal) statsModal.classList.add('hidden');
   });
   document.getElementById('open-shortcuts-btn')?.addEventListener('click', () => {
+    syncTipShortcutUi();
     shortcutsModal?.classList.remove('hidden');
   });
   document.getElementById('close-shortcuts-btn')?.addEventListener('click', () => {
@@ -7730,6 +9262,174 @@ function wireStaticEvents() {
     showToast('Design-Farben auf Standard zurückgesetzt');
   });
 
+  // Haptisches Feedback (Vibrationen) in Einstellungen
+  const applyHapticsSetting = (level, { announce = true } = {}) => {
+    const norm = normalizeHapticLevel(level);
+    state.settings.haptics = norm;
+    setHapticLevel(norm);
+    persistState();
+    syncAppearanceSettingsUi();
+    if (norm !== 'off') {
+      triggerHaptic('select', { level: norm, force: true });
+    }
+    if (announce) {
+      const labels = { off: 'Aus', soft: 'Sanft', strong: 'Deutlich' };
+      showToast(`Haptisches Feedback: ${labels[norm] || norm}`);
+    }
+  };
+  document.getElementById('setting-haptics-enabled')?.addEventListener('change', (e) => {
+    applyHapticsSetting(e.target.checked ? 'soft' : 'off');
+  });
+  document.querySelectorAll('#haptics-level-group .haptics-seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyHapticsSetting(btn.dataset.hapticLevel || 'soft');
+    });
+  });
+  document.getElementById('test-haptics-btn')?.addEventListener('click', () => {
+    const lvl = normalizeHapticLevel(state.settings.haptics);
+    const effective = lvl === 'off' ? 'soft' : lvl;
+    const fired = triggerHaptic('success', { level: effective, force: true });
+    showToast(
+      fired
+        ? `Vibration ausgelöst (${effective === 'strong' ? 'Deutlich' : 'Sanft'})`
+        : 'Dieses Gerät/Browser unterstützt keine Vibration — auf Android aktiv.'
+    );
+  });
+
+  // Visueller Kommentar-Modus (K / feedback.md Export)
+  const visualFeedbackController = createVisualFeedbackController({
+    getContext: () => ({
+      world: ui.rootMode === 'grammar' ? 'Grammatik' : 'Vokabeln',
+      theme: state.settings.theme || 'light',
+    }),
+    showToast,
+  });
+  if (typeof window !== 'undefined') {
+    window.__visualFeedbackController = visualFeedbackController;
+  }
+  document.getElementById('visual-feedback-btn')?.addEventListener('click', () => {
+    modal?.classList.add('hidden');
+    visualFeedbackController.toggle();
+  });
+  document.getElementById('toggle-visual-feedback-settings-btn')?.addEventListener('click', () => {
+    modal?.classList.add('hidden');
+    visualFeedbackController.toggle();
+  });
+  document.getElementById('export-visual-feedback-settings-btn')?.addEventListener('click', () => {
+    visualFeedbackController.exportMarkdown();
+  });
+
+  // Fokus-Modus: zeigt ausschließlich die aktiven Vokabelkarten und skaliert automatisch ohne Scrollen
+  let focusStageObserver = null;
+  let focusFitRaf = 0;
+
+  const fitVocabFocusStage = () => {
+    if (!document.body.classList.contains('vocab-focus-mode')) return;
+    if (focusFitRaf) cancelAnimationFrame(focusFitRaf);
+    focusFitRaf = requestAnimationFrame(() => {
+      focusFitRaf = 0;
+      const isDaily = ui.activeTab === 'daily';
+      const cardStage = isDaily
+        ? document.getElementById('daily-active-scene') || document.getElementById('daily-stage')
+        : document.getElementById('dl-active-card-stage') || document.querySelector('#loop-stage .dl-shell');
+      if (!cardStage) return;
+
+      cardStage.style.setProperty('--focus-fit-scale', '1');
+      const wrap = isDaily
+        ? document.getElementById('daily-focus-card-wrap')
+        : document.querySelector('#loop-stage .dl-focus-card-wrap');
+      let availH = 0;
+      let availW = 0;
+
+      if (wrap) {
+        const rect = wrap.getBoundingClientRect();
+        availH = Math.max(180, rect.height - 6);
+        availW = Math.max(240, rect.width);
+      } else {
+        const container = document.querySelector('body.vocab-focus-mode main.container');
+        const cs = container ? getComputedStyle(container) : null;
+        const padTop = cs ? parseFloat(cs.paddingTop) || 56 : 56;
+        const padBottom = cs ? parseFloat(cs.paddingBottom) || 18 : 18;
+        const padLeft = cs ? parseFloat(cs.paddingLeft) || 20 : 20;
+        const padRight = cs ? parseFloat(cs.paddingRight) || 20 : 20;
+        availH = Math.max(220, window.innerHeight - padTop - padBottom - 8);
+        availW = Math.max(240, window.innerWidth - padLeft - padRight);
+      }
+
+      const naturalH = cardStage.scrollHeight || cardStage.offsetHeight || 0;
+      const naturalW = cardStage.scrollWidth || cardStage.offsetWidth || 0;
+
+      if (naturalH <= 0 || naturalW <= 0) return;
+      const scaleH = availH / naturalH;
+      const scaleW = availW / naturalW;
+      const fitScale = Math.max(0.56, Math.min(1, Math.floor(Math.min(scaleH, scaleW) * 1000) / 1000));
+      cardStage.style.setProperty('--focus-fit-scale', String(fitScale));
+    });
+  };
+
+  const attachFocusStageObserver = () => {
+    if (focusStageObserver) {
+      focusStageObserver.disconnect();
+      focusStageObserver = null;
+    }
+    if (typeof MutationObserver === 'undefined') return;
+    const targets = [document.getElementById('loop-stage'), document.getElementById('daily-stage')].filter(Boolean);
+    if (!targets.length) return;
+    focusStageObserver = new MutationObserver(() => {
+      if (document.body.classList.contains('vocab-focus-mode')) {
+        fitVocabFocusStage();
+      }
+    });
+    targets.forEach((el) => focusStageObserver.observe(el, { childList: true, subtree: true }));
+  };
+
+  window.addEventListener('resize', () => {
+    if (document.body.classList.contains('vocab-focus-mode')) {
+      fitVocabFocusStage();
+    }
+  });
+
+  const toggleVocabFocusMode = (force = null) => {
+    const next = force === null ? !document.body.classList.contains('vocab-focus-mode') : Boolean(force);
+    ui.vocabFocusMode = next;
+    document.body.classList.toggle('vocab-focus-mode', next);
+    if (next) {
+      // Immer direkt in die Vokabel-Lernansicht wechseln — keine Grammatik/Reader/Listen im Fokus-Modus
+      ui.rootMode = 'vocab';
+      if (ui.activeTab !== 'loop' && ui.activeTab !== 'daily') {
+        ui.activeTab = 'loop';
+      }
+      renderAll();
+      window.scrollTo?.(0, 0);
+      attachFocusStageObserver();
+      fitVocabFocusStage();
+    } else {
+      if (focusStageObserver) {
+        focusStageObserver.disconnect();
+        focusStageObserver = null;
+      }
+      document.querySelectorAll('#loop-stage .dl-shell, #dl-active-card-stage, #daily-stage, #daily-active-scene').forEach((el) => {
+        el.style.removeProperty('--focus-fit-scale');
+      });
+    }
+    const focusBtn = document.getElementById('vocab-focus-btn');
+    if (focusBtn) {
+      focusBtn.classList.toggle('is-active', next);
+      focusBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    }
+    const metaEl = document.getElementById('vocab-focus-exit-meta');
+    if (metaEl) {
+      metaEl.textContent = ui.activeTab === 'daily' ? 'Neue Vokabeln' : 'Tagesrunde';
+    }
+    triggerHaptic('select');
+  };
+  if (typeof window !== 'undefined') {
+    window.__toggleVocabFocusMode = toggleVocabFocusMode;
+    window.__fitVocabFocusStage = fitVocabFocusStage;
+  }
+  document.getElementById('vocab-focus-btn')?.addEventListener('click', () => toggleVocabFocusMode());
+  document.getElementById('vocab-focus-exit-btn')?.addEventListener('click', () => toggleVocabFocusMode(false));
+
   // Fokus-Vollbildmodus nur für die Lernbox (ohne Browser-Fullscreen-API + Swipe-Down zum Beenden)
   const toggleLearningFullscreen = (force = null) => {
     const next = force === null ? !document.body.classList.contains('learning-fullscreen') : Boolean(force);
@@ -7748,12 +9448,25 @@ function wireStaticEvents() {
   if (typeof window !== 'undefined') {
     window.__toggleLearningFullscreen = toggleLearningFullscreen;
   }
-  document.getElementById('daily-fullscreen-btn')?.addEventListener('click', () => toggleLearningFullscreen(true));
-  document.getElementById('exit-learning-fullscreen-btn')?.addEventListener('click', () => toggleLearningFullscreen(false));
-  document.getElementById('fs-close-btn')?.addEventListener('click', () => toggleLearningFullscreen(false));
+  document.getElementById('daily-fullscreen-btn')?.addEventListener('click', () => toggleVocabFocusMode(true));
+  document.getElementById('exit-learning-fullscreen-btn')?.addEventListener('click', () => {
+    toggleVocabFocusMode(false);
+    toggleLearningFullscreen(false);
+  });
+  document.getElementById('fs-close-btn')?.addEventListener('click', () => {
+    toggleVocabFocusMode(false);
+    toggleLearningFullscreen(false);
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('learning-fullscreen')) {
-      toggleLearningFullscreen(false);
+    if (e.key === 'Escape') {
+      if (document.body.classList.contains('ux-chat-open')) return;
+      if (document.querySelector('.modal:not(.hidden), .modal-backdrop:not(.hidden)')) return;
+      if (document.body.classList.contains('vocab-focus-mode')) {
+        toggleVocabFocusMode(false);
+      }
+      if (document.body.classList.contains('learning-fullscreen')) {
+        toggleLearningFullscreen(false);
+      }
     }
   });
 
@@ -7882,6 +9595,23 @@ function wireStaticEvents() {
       ? 'Kleines Widget: Bernstein (aktiv) / Schwarz (aus)'
       : 'Kleines Widget getauscht: Schwarz (aktiv) / Bernstein (aus)');
   });
+  document.getElementById('setting-widget-dynamic-wallpaper')?.addEventListener('change', (e) => {
+    const enabled = Boolean(e.target.checked);
+    applyWidgetAppearanceChange({ dynamicWallpaper: enabled }, { pushAndroid: true });
+    showToast(
+      enabled
+        ? 'Material You aktiv: Widgets übernehmen ab Android 12 die Wallpaper-Farbe'
+        : 'Manueller Glas-Farbton für Widgets aktiv'
+    );
+  });
+  document.querySelectorAll('#widget-glass-tone-group .widget-tone-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tone = btn.dataset.widgetTone || 'obsidian';
+      applyWidgetAppearanceChange({ tone, dynamicWallpaper: false }, { pushAndroid: true });
+      const label = WIDGET_TONE_PRESETS[tone]?.label || tone;
+      showToast(`Widget-Farbton „${label}“ übernommen`);
+    });
+  });
   document.querySelectorAll('#widget-glass-target-tabs .widget-target-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeWidgetGlassTarget = btn.dataset.widgetTarget === 'small' ? 'small' : 'large';
@@ -7906,6 +9636,8 @@ function wireStaticEvents() {
       {
         iconVariant: DEFAULT_WIDGET_APPEARANCE.iconVariant,
         iconOpacity: DEFAULT_WIDGET_APPEARANCE.iconOpacity,
+        dynamicWallpaper: DEFAULT_WIDGET_APPEARANCE.dynamicWallpaper,
+        tone: DEFAULT_WIDGET_APPEARANCE.tone,
         large: { ...DEFAULT_WIDGET_APPEARANCE.large },
         small: { ...DEFAULT_WIDGET_APPEARANCE.small },
       },
@@ -8075,6 +9807,84 @@ function wireStaticEvents() {
     renderFsrsOptimizerSettingsUi();
     showToast('Offizielle FSRS-6 Standard-Gewichte wiederhergestellt');
   });
+  const bindScopeRetentionInput = (id, sliderId, key, minPct, maxPct, label) => {
+    const applyPct = (rawVal, announce = true) => {
+      const pct = Math.max(minPct, Math.min(maxPct, Math.round(Number(rawVal) || minPct)));
+      const inputEl = document.getElementById(id);
+      const sliderEl = document.getElementById(sliderId);
+      if (inputEl) inputEl.value = String(pct);
+      if (sliderEl) sliderEl.value = String(pct);
+      state.settings[key] = Number((pct / 100).toFixed(2));
+      persistState();
+      renderFsrsOptimizerSettingsUi();
+      renderDailyStage();
+      if (announce) showToast(`${label}: ${pct}% gespeichert`);
+    };
+    document.getElementById(id)?.addEventListener('change', (e) => applyPct(e.target.value, true));
+    document.getElementById(sliderId)?.addEventListener('input', (e) => {
+      const inputEl = document.getElementById(id);
+      if (inputEl) inputEl.value = String(e.target.value);
+    });
+    document.getElementById(sliderId)?.addEventListener('change', (e) => applyPct(e.target.value, true));
+  };
+  bindScopeRetentionInput(
+    'setting-fsrs-passive-retention',
+    'setting-fsrs-passive-retention-slider',
+    'fsrsPassiveRetention',
+    80,
+    95,
+    'Ziel-Retention Passiv'
+  );
+  bindScopeRetentionInput(
+    'setting-fsrs-active-retention',
+    'setting-fsrs-active-retention-slider',
+    'fsrsActiveRetention',
+    82,
+    96,
+    'Ziel-Retention Aktiv'
+  );
+  document.querySelectorAll('.fsrs-step-btn[data-step-target]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.stepTarget;
+      const delta = Number(btn.dataset.stepDelta) || 0;
+      const inputEl = targetId ? document.getElementById(targetId) : null;
+      if (!inputEl) return;
+      const min = inputEl.min !== '' ? Number(inputEl.min) : -Infinity;
+      const max = inputEl.max !== '' ? Number(inputEl.max) : Infinity;
+      const cur = Number(inputEl.value);
+      const next = Math.max(min, Math.min(max, (Number.isFinite(cur) ? cur : 0) + delta));
+      inputEl.value = String(next);
+      inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  document.getElementById('setting-daily-time-budget')?.addEventListener('change', (e) => {
+    const mins = Math.max(0, Math.round(Number(e.target.value) || 0));
+    state.settings.dailyTimeBudgetMinutes = mins;
+    persistState();
+    showToast(mins > 0 ? `Tageszeit-Budget: ${mins} Min. gespeichert` : 'Tageszeit-Budget deaktiviert');
+  });
+  document.getElementById('setting-tip-shortcut-btn')?.addEventListener('click', () => {
+    isRecordingTipShortcut = !isRecordingTipShortcut;
+    syncTipShortcutUi();
+  });
+  document.getElementById('setting-tip-shortcut-reset-btn')?.addEventListener('click', () => {
+    isRecordingTipShortcut = false;
+    state.settings.tipShortcutKey = { ...DEFAULT_TIP_SHORTCUT };
+    persistState();
+    syncTipShortcutUi();
+    renderDailyStage();
+    if (ui.activeTab === 'loop') dailyLoopController.render(document.getElementById('loop-stage'));
+    showToast('Tipp-Taste auf Standard (T) zurückgesetzt');
+  });
+  document.getElementById('setting-tip-shortcut-clear-btn')?.addEventListener('click', () => {
+    isRecordingTipShortcut = false;
+    state.settings.tipShortcutKey = { key: '', code: '', label: '', disabled: true };
+    persistState();
+    syncTipShortcutUi();
+    renderDailyStage();
+    if (ui.activeTab === 'loop') dailyLoopController.render(document.getElementById('loop-stage'));
+    showToast('Tipp-Tastenkürzel deaktiviert');
+  });
   document.getElementById('setting-speech-rate').addEventListener('input', (e) => {
     document.getElementById('speech-rate-val').textContent = `${Number(e.target.value).toFixed(2)}×`;
   });
@@ -8180,6 +9990,51 @@ function wireStaticEvents() {
 
   document.getElementById('ux-ai-chat-btn')?.addEventListener('click', () => {
     uxAssistantController.toggleChatDrawer();
+  });
+
+  // Eigenes KI-Kontextfenster (nur in Einstellungen)
+  document.getElementById('setting-ai-custom-context-save')?.addEventListener('click', () => {
+    const val = document.getElementById('setting-ai-custom-context')?.value || '';
+    uxAssistantController.setCustomContext(val);
+    showToast('Eigenes Kontextfenster gespeichert');
+  });
+  document.getElementById('setting-ai-custom-context-clear')?.addEventListener('click', () => {
+    const el = document.getElementById('setting-ai-custom-context');
+    if (el) el.value = '';
+    uxAssistantController.setCustomContext('');
+    showToast('Eigenes Kontextfenster geleert');
+  });
+
+  // Vokabel-Kontextmenü Aktionen & Schließen
+  const vocabMenuEl = document.getElementById('vocab-context-menu');
+  vocabMenuEl?.querySelectorAll('.vocab-menu-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.vocabAction;
+      const item = activeVocabMenuItem;
+      closeVocabContextMenu();
+      if (!item?.word) return;
+      if (action === 'copy') {
+        copyWordToClipboard(item.word);
+        return;
+      }
+      const customMnem = state.customMnemonics?.[item.id] || item.mnemonic || '';
+      const enriched = { ...item, mnemonic: customMnem };
+      if (action === 'explain') {
+        uxAssistantController.openWithPrompt(`Erkläre mir „${item.word}“ kurz im Kontext.`, enriched);
+      } else if (action === 'example') {
+        uxAssistantController.openWithPrompt('Beispielsatz', enriched);
+      } else if (action === 'mnemonic') {
+        uxAssistantController.openWithPrompt('Eselsbrücke', enriched);
+      }
+    });
+  });
+  document.addEventListener('pointerdown', (e) => {
+    const menuEl = document.getElementById('vocab-context-menu');
+    if (!menuEl || !menuEl.classList.contains('is-open')) return;
+    if (!menuEl.contains(e.target)) closeVocabContextMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeVocabContextMenu();
   });
 
   document.getElementById('app-update-migrate-btn')?.addEventListener('click', () => {
@@ -8366,12 +10221,35 @@ function wireStaticEvents() {
     document.getElementById('reset-modal-close-btn')?.addEventListener('click', closeResetModal);
   }
 
-  // Global Keyboard Shortcuts
+  // Global Keyboard Shortcuts (schützt Textfelder, IME-Komposition & Samsung Galaxy AI)
   window.addEventListener('keydown', (e) => {
-    const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (isRecordingTipShortcut) {
+      const captured = captureShortcutFromEvent(e);
+      if (!captured) return;
+      e.preventDefault();
+      e.stopPropagation();
+      isRecordingTipShortcut = false;
+      if (!captured.cancelled && captured.shortcut) {
+        state.settings.tipShortcutKey = captured.shortcut;
+        persistState();
+        renderDailyStage();
+        if (ui.activeTab === 'loop') dailyLoopController.render(document.getElementById('loop-stage'));
+        const conflict = describeTipShortcutConflict(captured.shortcut);
+        showToast(
+          conflict
+            ? `Tipp-Taste „${captured.shortcut.label}“ gespeichert (Hinweis: auch ${conflict})`
+            : `Tipp-Taste „${captured.shortcut.label}“ gespeichert`
+        );
+      }
+      syncTipShortcutUi();
+      return;
+    }
+    if (isEditableKeyboardTarget(e.target) || isImeOrSystemKeyboardEvent(e)) return;
     if (!modal.classList.contains('hidden')) {
-      if (e.key === 'Escape') modal.classList.add('hidden');
+      if (e.key === 'Escape') {
+        isRecordingTipShortcut = false;
+        modal.classList.add('hidden');
+      }
       return;
     }
     if (shortcutsModal && !shortcutsModal.classList.contains('hidden')) {
@@ -8408,6 +10286,16 @@ function wireStaticEvents() {
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       openStatsModal();
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      window.__toggleVocabFocusMode?.();
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      window.__visualFeedbackController?.toggle();
       return;
     }
     if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -8452,9 +10340,11 @@ function wireStaticEvents() {
     if (ui.activeTab === 'triage') {
       if (e.key === 'ArrowRight') {
         e.preventDefault();
+        if (document.activeElement?.closest?.('#view-triage')) document.activeElement.blur();
         executeTriageDecision('mastered');
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        if (document.activeElement?.closest?.('#view-triage')) document.activeElement.blur();
         executeTriageDecision('learning');
       } else if (e.code === 'Space') {
         e.preventDefault();
@@ -8474,10 +10364,25 @@ function wireStaticEvents() {
       const w = id ? getVocabById(id) : null;
       if (!w) return;
 
-      if (e.code === 'Space') {
+      if (!ui.isFlipped && matchesTipShortcut(e, state.settings?.tipShortcutKey)) {
         e.preventDefault();
+        ui.dailyScaffoldTips += 1;
+        triggerHaptic('tap');
+        renderDailyStage();
+        window.__fitVocabFocusStage?.();
+        return;
+      }
+
+      if (e.code === 'Space' || (!ui.isFlipped && e.key === 'Enter')) {
+        e.preventDefault();
+        if (!ui.isFlipped) {
+          ui.cardFrozenElapsedSec = getDailyElapsedSec();
+          stopDailyTempoTicker();
+        }
+        triggerHaptic('tap');
         ui.isFlipped = !ui.isFlipped;
         renderDailyStage();
+        window.__fitVocabFocusStage?.();
         if (ui.isFlipped && state.settings.autoLoadImage && !state.imageCache[w.id]) {
           handleLoadVisual(w, false);
         }
@@ -8487,6 +10392,11 @@ function wireStaticEvents() {
       } else if (e.key.toLowerCase() === 'r' && ui.isFlipped && w.example) {
         e.preventDefault();
         handleSpeak(w.example, 'examples', w.language);
+      } else if (e.key.toLowerCase() === 'b' && ui.isFlipped) {
+        e.preventDefault();
+        ui.dailyExtrasOpen = !ui.dailyExtrasOpen;
+        renderDailyStage();
+        window.__fitVocabFocusStage?.();
       } else if (e.key.toLowerCase() === 'c' && !ui.isFlipped) {
         e.preventDefault();
         ui.showContextHint = !ui.showContextHint;
@@ -8510,18 +10420,32 @@ function wireStaticEvents() {
       } else if (e.key.toLowerCase() === 'i' && ui.isFlipped) {
         e.preventDefault();
         handleLoadVisual(w, !!state.imageCache[w.id]);
-      } else if (ui.isFlipped && e.key === '1') {
+      } else if (ui.isFlipped && (e.key === '1' || e.key === 'ArrowDown')) {
         e.preventDefault();
-        rateDailyCard(w.id, 'again');
-      } else if (ui.isFlipped && e.key === '2') {
+        animateAndRateDailyCard(w.id, 'again');
+      } else if (ui.isFlipped && (e.key === '2' || e.key === 'ArrowLeft')) {
         e.preventDefault();
-        rateDailyCard(w.id, 'hard');
-      } else if (ui.isFlipped && e.key === '3') {
+        animateAndRateDailyCard(w.id, 'hard');
+      } else if (ui.isFlipped && (e.key === '3' || e.key === 'ArrowRight')) {
         e.preventDefault();
-        rateDailyCard(w.id, 'good');
-      } else if (ui.isFlipped && e.key === '4') {
+        animateAndRateDailyCard(w.id, 'good');
+      } else if (ui.isFlipped && (e.key === '4' || e.key === 'ArrowUp')) {
         e.preventDefault();
-        rateDailyCard(w.id, 'perfect');
+        animateAndRateDailyCard(w.id, 'perfect');
+      }
+      return;
+    }
+
+    if (ui.rootMode !== 'grammar' && ui.activeTab === 'loop') {
+      const mapped = e.code === 'Space' ? 'Space' : e.key;
+      const isCustomTip = matchesTipShortcut(e, state.settings?.tipShortcutKey);
+      if (
+        isCustomTip ||
+        ['Space', 'Enter', '1', '2', '3', '4', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'b', 'B'].includes(mapped)
+      ) {
+        if (dailyLoopController.handleKeyAction?.(mapped, e)) {
+          e.preventDefault();
+        }
       }
     }
   });
@@ -8665,6 +10589,12 @@ async function init() {
     dailyLoopController.setDailyCap?.(state.settings.dailyLimit);
     reconcileStreakWithDailyGoal({ announce: false });
     fsrsOptimizerController.init();
+    initFsrsReviewLog()
+      .then(() => {
+        fsrsOptimizerController.init();
+        renderFsrsOptimizerSettingsUi();
+      })
+      .catch(() => {});
 
     // Honor deep-link tab when launched from the Samsung One UI Home-Screen Widget (?tab=loop, ?tab=daily-review, ?tab=podcast, ?tab=widget-settings)
     try {
@@ -8693,6 +10623,11 @@ async function init() {
     } catch {
       // ignore
     }
+
+    setHapticLevel(normalizeHapticLevel(state.settings.haptics));
+    installGlobalHaptics({ getLevel: () => normalizeHapticLevel(state.settings.haptics) });
+    installFullKeyboardSupportObserver(document);
+    syncTipShortcutUi();
 
     syncLanguageAwareChrome();
     renderAll();

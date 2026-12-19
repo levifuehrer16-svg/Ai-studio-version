@@ -95,6 +95,89 @@ export function evaluateChapterExercise(exercise, userAnswer) {
 }
 
 /**
+ * UPG-L7 — 2-stufige Selbstkorrektur vor Musterlösung:
+ * Beim 1. Fehlversuch (attemptCount === 0, sofern keine direkte Auflösung angefordert wurde)
+ * gibt die App erst nur einen kurzen Signalwort-/Regel-Hinweis zurück, ohne die Lösung zu spoilern.
+ * Erst beim 2. Versuch (oder bei Treffer / explizitem „Musterlösung zeigen“) wird aufgelöst.
+ */
+export function resolveSelfCorrectionStep({
+  result,
+  attemptCount = 0,
+  exercise = null,
+  revealRequested = false,
+} = {}) {
+  const isCorrect = Boolean(result?.correct);
+  if (isCorrect) {
+    return {
+      phase: 'resolved',
+      correct: true,
+      selfCorrected: Number(attemptCount) >= 1,
+      revealSolution: true,
+      hintText: '',
+    };
+  }
+  if (!revealRequested && Number(attemptCount) === 0) {
+    const rawHint = String(exercise?.hint || '').trim();
+    const fallbackHint =
+      'Achte genau auf Signalwort, Zeitbezug und Verbform im Satz — probiere eine eigene Korrektur (2. Versuch).';
+    return {
+      phase: 'retry',
+      correct: false,
+      selfCorrected: false,
+      revealSolution: false,
+      hintText: rawHint || fallbackHint,
+    };
+  }
+  return {
+    phase: 'resolved',
+    correct: false,
+    selfCorrected: false,
+    revealSolution: true,
+    hintText: '',
+  };
+}
+
+/**
+ * UPG-L7 — Erkennt brandneue Regeln ohne bisherige Übungsversuche für den fokussierten Einstiegsblock.
+ */
+export function isNewRuleForStarterBlock(chapterOrRuleId, profile = {}) {
+  if (!chapterOrRuleId) return false;
+  if (typeof chapterOrRuleId === 'string') {
+    const st = profile?.[chapterOrRuleId];
+    return !st || Number(st.total_hits || 0) + Number(st.total_misses || 0) === 0;
+  }
+  const linked = Array.isArray(chapterOrRuleId.linkedRuleIds) ? chapterOrRuleId.linkedRuleIds : [];
+  if (!linked.length) return true;
+  return linked.every((id) => {
+    const st = profile?.[id];
+    return !st || Number(st.total_hits || 0) + Number(st.total_misses || 0) === 0;
+  });
+}
+
+/**
+ * UPG-L7 — Bündelt 3–5 gezielte Einzelaufgaben + DE-Kontrastregel für den Einstiegsblock einer neuen Regel.
+ */
+export function buildStarterBlockExercises(chapter, maxItems = 5) {
+  const all = Array.isArray(chapter?.exercises) ? chapter.exercises : [];
+  const count = Math.max(3, Math.min(5, Number(maxItems) || 5));
+  const picked = all.slice(0, count);
+  const sc = chapter?.shortCard || {};
+  const signalHint = Array.isArray(sc.signalWords) && sc.signalWords.length
+    ? `Signalwörter: ${sc.signalWords.slice(0, 6).join(', ')}`
+    : '';
+  const deContrastRule =
+    String(sc.deContrast || sc.summary || '').trim() ||
+    'Achte auf den Unterschied zur deutschen Satzstruktur und prüfe jede Aufgabe in Ruhe allein.';
+  return {
+    isStarterBlock: true,
+    chapterId: chapter?.id || null,
+    deContrastRule,
+    signalHint,
+    exercises: picked,
+  };
+}
+
+/**
  * Berechnet Status, Fortschritt (%) und Treffer-Zähler eines Kapitels
  * direkt aus dem lebenden EWMA-Grammatik-Profil.
  */
@@ -627,14 +710,19 @@ export function createGrammarChaptersUi({
   let exerciseIdx = 0;
   let exerciseInput = '';
   let exerciseHintOpen = false;
+  let exerciseAttempt = 0;
+  let exerciseSelfCheckHint = '';
   let exerciseFeedback = null;
-  let sessionStats = { hits: 0, misses: 0, answered: 0 };
+  let sessionStats = { hits: 0, misses: 0, answered: 0, selfCorrected: 0 };
 
   // KI-2-Minuten-Check-State (70/30 Error-Vault-verknüpft)
   let diagItems = [];
   let diagIdx = 0;
   let diagInput = '';
   let diagHintOpen = false;
+  let diagAttempt = 0;
+  let diagSelfCheckHint = '';
+  let diagWrongChoice = '';
   let diagFeedback = null;
   let diagResults = [];
   let diagPlan = null;
@@ -690,6 +778,8 @@ export function createGrammarChaptersUi({
     exerciseInput = '';
     exerciseHintOpen = false;
     exerciseFeedback = null;
+    exerciseAttempt = 0;
+    exerciseSelfCheckHint = '';
     sessionStats = { hits: 0, misses: 0, answered: 0 };
   }
 
@@ -720,6 +810,9 @@ export function createGrammarChaptersUi({
     diagInput = '';
     diagHintOpen = false;
     diagFeedback = null;
+    diagAttempt = 0;
+    diagSelfCheckHint = '';
+    diagWrongChoice = '';
     diagResults = [];
     diagLoading = false;
     diagError = '';
@@ -747,6 +840,9 @@ export function createGrammarChaptersUi({
     diagInput = '';
     diagHintOpen = false;
     diagFeedback = null;
+    diagAttempt = 0;
+    diagSelfCheckHint = '';
+    diagWrongChoice = '';
     diagResults = [];
     diagError = '';
     diagModelMeta = null;
@@ -1174,10 +1270,34 @@ export function createGrammarChaptersUi({
       nav.appendChild(nextBtn);
       stage.appendChild(nav);
     } else if (playerStep === 3) {
-      const exercises = Array.isArray(ch.exercises) ? ch.exercises : [];
+      const profileNow = grammarTracker?.getProfile?.() || {};
+      const starterBlock = isNewRuleForStarterBlock(ch, profileNow)
+        ? buildStarterBlockExercises(ch, 5)
+        : null;
+      const exercises = starterBlock
+        ? starterBlock.exercises
+        : Array.isArray(ch.exercises)
+          ? ch.exercises
+          : [];
       if (!exercises.length) {
         stage.appendChild(el('p', 'gc-empty', 'Dieses Kapitel enthält noch keine Mikro-Übungen.'));
       } else {
+        if (starterBlock) {
+          const starterBox = el('div', 'gc-starter-banner');
+          starterBox.appendChild(
+            el(
+              'span',
+              'gc-label',
+              `Einstiegsblock (neue Regel · ${exercises.length} gezielte Einzelaufgaben)`
+            )
+          );
+          starterBox.appendChild(el('p', 'gc-prose', `DE-Kontrastregel: ${starterBlock.deContrastRule}`));
+          if (starterBlock.signalHint) {
+            starterBox.appendChild(el('p', 'gc-meta-line', starterBlock.signalHint));
+          }
+          stage.appendChild(starterBox);
+        }
+
         const ex = exercises[Math.min(exerciseIdx, exercises.length - 1)];
         const headRow = el('div', 'gc-ex-head');
         headRow.appendChild(
@@ -1195,11 +1315,28 @@ export function createGrammarChaptersUi({
         stage.appendChild(el('p', 'gc-ex-prompt', ex.prompt));
         stage.appendChild(el('div', 'gc-ex-sentence', ex.sentence));
 
+        const finalizeExercise = (result, { selfCorrected = false } = {}) => {
+          exerciseFeedback = { ...result, selfCorrected };
+          sessionStats.answered += 1;
+          if (result.correct) {
+            sessionStats.hits += 1;
+            if (selfCorrected) sessionStats.selfCorrected += 1;
+          } else {
+            sessionStats.misses += 1;
+          }
+          recordSingleEvaluation(result.evaluation, `chapter:${ch.id}:${ex.id}`, {
+            sourceKind: 'chapter',
+            weight: 1.0,
+          });
+          if (currentMount) render(currentMount);
+        };
+
         const form = el('form', 'gc-ex-form');
         const input = el('input', 'gc-input');
         input.type = 'text';
         input.value = exerciseInput;
-        input.placeholder = 'Antwort eintippen…';
+        input.placeholder =
+          exerciseAttempt === 1 ? 'Korrigierte Antwort für den 2. Versuch eintippen…' : 'Antwort eintippen…';
         input.disabled = Boolean(exerciseFeedback);
         input.setAttribute('aria-label', 'Deine Antwort');
         input.addEventListener('input', (e) => {
@@ -1209,7 +1346,7 @@ export function createGrammarChaptersUi({
 
         const actions = el('div', 'gc-ex-actions');
         if (!exerciseFeedback) {
-          if (ex.hint && !exerciseHintOpen) {
+          if (ex.hint && !exerciseHintOpen && exerciseAttempt === 0) {
             const hintBtn = el('button', 'gc-btn-ghost', 'Hinweis zeigen');
             hintBtn.type = 'button';
             hintBtn.addEventListener('click', () => {
@@ -1219,7 +1356,21 @@ export function createGrammarChaptersUi({
             actions.appendChild(hintBtn);
           }
 
-          const checkBtn = el('button', 'gc-btn-primary', 'Antwort prüfen');
+          if (exerciseAttempt === 1) {
+            const revealBtn = el('button', 'gc-btn-ghost', 'Musterlösung zeigen');
+            revealBtn.type = 'button';
+            revealBtn.addEventListener('click', () => {
+              const res = evaluateChapterExercise(ex, exerciseInput);
+              finalizeExercise(res, { selfCorrected: false });
+            });
+            actions.appendChild(revealBtn);
+          }
+
+          const checkBtn = el(
+            'button',
+            'gc-btn-primary',
+            exerciseAttempt === 1 ? '2. Versuch prüfen' : 'Antwort prüfen'
+          );
           checkBtn.type = 'submit';
           actions.appendChild(checkBtn);
         } else {
@@ -1237,6 +1388,8 @@ export function createGrammarChaptersUi({
               exerciseIdx += 1;
               exerciseInput = '';
               exerciseHintOpen = false;
+              exerciseAttempt = 0;
+              exerciseSelfCheckHint = '';
               exerciseFeedback = null;
             }
             if (currentMount) render(currentMount);
@@ -1253,19 +1406,27 @@ export function createGrammarChaptersUi({
             return;
           }
           const result = evaluateChapterExercise(ex, exerciseInput);
-          exerciseFeedback = result;
-          sessionStats.answered += 1;
-          if (result.correct) sessionStats.hits += 1;
-          else sessionStats.misses += 1;
-          recordSingleEvaluation(result.evaluation, `chapter:${ch.id}:${ex.id}`, {
-            sourceKind: 'chapter',
-            weight: 1.0,
+          const step = resolveSelfCorrectionStep({
+            result,
+            attemptCount: exerciseAttempt,
+            exercise: ex,
           });
-          if (currentMount) render(currentMount);
+          if (step.phase === 'retry') {
+            exerciseAttempt = 1;
+            exerciseSelfCheckHint = step.hintText;
+            if (currentMount) render(currentMount);
+            return;
+          }
+          finalizeExercise(result, { selfCorrected: step.selfCorrected });
         });
         stage.appendChild(form);
 
-        if (exerciseHintOpen && ex.hint && !exerciseFeedback) {
+        if (exerciseAttempt === 1 && !exerciseFeedback) {
+          const retryBox = el('div', 'gc-selfcorrect-box');
+          retryBox.appendChild(el('strong', 'gc-feedback-head', 'Fast — prüfe zuerst selbst (2. Versuch):'));
+          retryBox.appendChild(el('p', 'gc-feedback-line', exerciseSelfCheckHint));
+          stage.appendChild(retryBox);
+        } else if (exerciseHintOpen && ex.hint && !exerciseFeedback) {
           stage.appendChild(el('p', 'gc-hint-box', `Hinweis: ${ex.hint}`));
         }
 
@@ -1278,7 +1439,11 @@ export function createGrammarChaptersUi({
             el(
               'strong',
               'gc-feedback-head',
-              exerciseFeedback.correct ? 'Richtig — im EWMA-Profil gewertet' : 'Noch nicht ganz — im EWMA-Profil vermerkt'
+              exerciseFeedback.selfCorrected
+                ? 'Selbst korrigiert — stark erkannt und im EWMA-Profil gewertet'
+                : exerciseFeedback.correct
+                  ? 'Richtig — im EWMA-Profil gewertet'
+                  : 'Noch nicht ganz — im EWMA-Profil vermerkt'
             )
           );
           if (!exerciseFeedback.correct && exerciseFeedback.expected) {
@@ -1301,7 +1466,9 @@ export function createGrammarChaptersUi({
           'p',
           'gc-prose',
           sessionStats.answered > 0
-            ? `Du hast ${sessionStats.hits} von ${sessionStats.answered} Übungen auf Anhieb getroffen. Dein Grammatik-Profil wurde direkt aktualisiert (${mastery.percent} % · ${mastery.label}).`
+            ? `Du hast ${sessionStats.hits} von ${sessionStats.answered} Übungen gelöst${
+                sessionStats.selfCorrected ? ` (davon ${sessionStats.selfCorrected}× per Selbstkorrektur)` : ''
+              }. Dein Grammatik-Profil wurde direkt aktualisiert (${mastery.percent} % · ${mastery.label}).`
             : `Aktueller Kapitel-Stand im EWMA-Profil: ${mastery.tested ? `${mastery.percent} % (${mastery.label})` : 'Noch offen'}.`
         )
       );
@@ -1321,8 +1488,10 @@ export function createGrammarChaptersUi({
         exerciseIdx = 0;
         exerciseInput = '';
         exerciseHintOpen = false;
+        exerciseAttempt = 0;
+        exerciseSelfCheckHint = '';
         exerciseFeedback = null;
-        sessionStats = { hits: 0, misses: 0, answered: 0 };
+        sessionStats = { hits: 0, misses: 0, answered: 0, selfCorrected: 0 };
         playerStep = 3;
         if (currentMount) render(currentMount);
       });
@@ -1342,11 +1511,27 @@ export function createGrammarChaptersUi({
     container.appendChild(wrap);
   }
 
-  /* ---- View: KI-2-Minuten-Check mit 70/30 Error-Vault-Anbindung ---- */
-  function submitDiagnosticAnswer(item, rawAnswer) {
+  /* ---- View: KI-2-Minuten-Check mit 70/30 Error-Vault-Anbindung + UPG-L7 Selbstkorrektur ---- */
+  function submitDiagnosticAnswer(item, rawAnswer, { revealRequested = false } = {}) {
     if (diagFeedback) return;
     const ex = item.exercise;
-    const result = evaluateChapterExercise(ex, rawAnswer);
+    const cleanRaw = String(rawAnswer || '').trim();
+    const result = evaluateChapterExercise(ex, cleanRaw);
+    const step = resolveSelfCorrectionStep({
+      result,
+      attemptCount: diagAttempt,
+      exercise: ex,
+      revealRequested: revealRequested || !cleanRaw,
+    });
+
+    if (step.phase === 'retry') {
+      diagAttempt = 1;
+      diagWrongChoice = cleanRaw;
+      diagSelfCheckHint = step.hintText;
+      if (currentMount) render(currentMount);
+      return;
+    }
+
     const tracked = recordSingleEvaluation(
       result.evaluation,
       `quick_check:${diagSessionId}:${item.rule_id || item.chapterId || 'rule'}`,
@@ -1358,13 +1543,15 @@ export function createGrammarChaptersUi({
     const delta = tracked?.deltas?.[0] || null;
     diagFeedback = {
       ...result,
+      selfCorrected: step.selfCorrected,
       delta,
-      chosenAnswer: String(rawAnswer || '').trim(),
+      chosenAnswer: cleanRaw,
     };
     diagResults.push({
       ...item,
       correct: result.correct,
-      userAnswer: String(rawAnswer || '').trim(),
+      selfCorrected: step.selfCorrected,
+      userAnswer: cleanRaw,
       expected: result.expected,
       delta,
     });
@@ -1563,6 +1750,10 @@ export function createGrammarChaptersUi({
         const mcqGrid = el('div', 'gc-mcq-grid');
         for (const opt of ex.options) {
           const isChosen = diagFeedback && normalizeGrammarAnswer(diagFeedback.chosenAnswer) === normalizeGrammarAnswer(opt);
+          const isWrongTry1 =
+            !diagFeedback &&
+            diagAttempt === 1 &&
+            normalizeGrammarAnswer(diagWrongChoice) === normalizeGrammarAnswer(opt);
           const isCorrectOpt =
             diagFeedback &&
             (ex.accepted_answers || ex.acceptedAnswers || []).some(
@@ -1572,10 +1763,12 @@ export function createGrammarChaptersUi({
           if (diagFeedback) {
             if (isCorrectOpt) cls += ' is-correct';
             else if (isChosen) cls += ' is-wrong';
+          } else if (isWrongTry1) {
+            cls += ' is-wrong';
           }
           const btn = el('button', cls, opt);
           btn.type = 'button';
-          btn.disabled = Boolean(diagFeedback);
+          btn.disabled = Boolean(diagFeedback) || isWrongTry1;
           btn.addEventListener('click', () => submitDiagnosticAnswer(item, opt));
           mcqGrid.appendChild(btn);
         }
@@ -1583,7 +1776,7 @@ export function createGrammarChaptersUi({
 
         const actions = el('div', 'gc-ex-actions');
         if (!diagFeedback) {
-          if (ex.hint && !diagHintOpen) {
+          if (ex.hint && !diagHintOpen && diagAttempt === 0) {
             const hintBtn = el('button', 'gc-btn-ghost', 'Hinweis zeigen');
             hintBtn.type = 'button';
             hintBtn.addEventListener('click', () => {
@@ -1592,9 +1785,15 @@ export function createGrammarChaptersUi({
             });
             actions.appendChild(hintBtn);
           }
-          const skipBtn = el('button', 'gc-btn-ghost', 'Weiß ich nicht');
+          const skipBtn = el(
+            'button',
+            'gc-btn-ghost',
+            diagAttempt === 1 ? 'Musterlösung zeigen' : 'Weiß ich nicht'
+          );
           skipBtn.type = 'button';
-          skipBtn.addEventListener('click', () => submitDiagnosticAnswer(item, ''));
+          skipBtn.addEventListener('click', () =>
+            submitDiagnosticAnswer(item, diagAttempt === 1 ? diagWrongChoice : '', { revealRequested: true })
+          );
           actions.appendChild(skipBtn);
         } else {
           const nextBtn = el(
@@ -1607,6 +1806,9 @@ export function createGrammarChaptersUi({
             diagIdx += 1;
             diagInput = '';
             diagHintOpen = false;
+            diagAttempt = 0;
+            diagSelfCheckHint = '';
+            diagWrongChoice = '';
             diagFeedback = null;
             if (currentMount) render(currentMount);
           });
@@ -1618,7 +1820,10 @@ export function createGrammarChaptersUi({
         const input = el('input', 'gc-input');
         input.type = 'text';
         input.value = diagInput;
-        input.placeholder = 'Antwort eintippen (Kurz- & Langformen werden erkannt)…';
+        input.placeholder =
+          diagAttempt === 1
+            ? 'Korrigierte Antwort für den 2. Versuch eintippen…'
+            : 'Antwort eintippen (Kurz- & Langformen werden erkannt)…';
         input.disabled = Boolean(diagFeedback);
         input.setAttribute('aria-label', 'Diagnose-Antwort');
         input.addEventListener('input', (e) => {
@@ -1628,7 +1833,7 @@ export function createGrammarChaptersUi({
 
         const actions = el('div', 'gc-ex-actions');
         if (!diagFeedback) {
-          if (ex.hint && !diagHintOpen) {
+          if (ex.hint && !diagHintOpen && diagAttempt === 0) {
             const hintBtn = el('button', 'gc-btn-ghost', 'Hinweis zeigen');
             hintBtn.type = 'button';
             hintBtn.addEventListener('click', () => {
@@ -1638,12 +1843,18 @@ export function createGrammarChaptersUi({
             actions.appendChild(hintBtn);
           }
 
-          const skipBtn = el('button', 'gc-btn-ghost', 'Weiß ich nicht');
+          const skipBtn = el(
+            'button',
+            'gc-btn-ghost',
+            diagAttempt === 1 ? 'Musterlösung zeigen' : 'Weiß ich nicht'
+          );
           skipBtn.type = 'button';
-          skipBtn.addEventListener('click', () => submitDiagnosticAnswer(item, ''));
+          skipBtn.addEventListener('click', () =>
+            submitDiagnosticAnswer(item, diagAttempt === 1 ? diagInput : '', { revealRequested: true })
+          );
           actions.appendChild(skipBtn);
 
-          const checkBtn = el('button', 'gc-btn-primary', 'Prüfen');
+          const checkBtn = el('button', 'gc-btn-primary', diagAttempt === 1 ? '2. Versuch prüfen' : 'Prüfen');
           checkBtn.type = 'submit';
           actions.appendChild(checkBtn);
         } else {
@@ -1657,6 +1868,9 @@ export function createGrammarChaptersUi({
             diagIdx += 1;
             diagInput = '';
             diagHintOpen = false;
+            diagAttempt = 0;
+            diagSelfCheckHint = '';
+            diagWrongChoice = '';
             diagFeedback = null;
             if (currentMount) render(currentMount);
           });
@@ -1672,7 +1886,12 @@ export function createGrammarChaptersUi({
         stage.appendChild(form);
       }
 
-      if (diagHintOpen && ex.hint && !diagFeedback) {
+      if (diagAttempt === 1 && !diagFeedback) {
+        const retryBox = el('div', 'gc-selfcorrect-box');
+        retryBox.appendChild(el('strong', 'gc-feedback-head', 'Erst selbst prüfen (2. Versuch):'));
+        retryBox.appendChild(el('p', 'gc-feedback-line', diagSelfCheckHint));
+        stage.appendChild(retryBox);
+      } else if (diagHintOpen && ex.hint && !diagFeedback) {
         stage.appendChild(el('p', 'gc-hint-box', `Hinweis: ${ex.hint}`));
       }
 
@@ -1682,9 +1901,11 @@ export function createGrammarChaptersUi({
           el(
             'strong',
             'gc-feedback-head',
-            diagFeedback.correct
-              ? 'Richtig — sanft (0,5×) im EWMA-Profil gestärkt'
-              : `Lösung: ${diagFeedback.expected} — im Error Vault vermerkt (0,5×)`
+            diagFeedback.selfCorrected
+              ? 'Selbst korrigiert — sanft (0,5×) im EWMA-Profil gestärkt'
+              : diagFeedback.correct
+                ? 'Richtig — sanft (0,5×) im EWMA-Profil gestärkt'
+                : `Lösung: ${diagFeedback.expected} — im Error Vault vermerkt (0,5×)`
           )
         );
         if (!diagFeedback.correct && diagFeedback.acceptedAnswers?.length > 1) {

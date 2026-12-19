@@ -65,12 +65,15 @@ WEB_FILES=(
   "french-grammar.js"
   "fsrs-config.json"
   "fsrs-optimizer.js"
+  "fsrs-optimizer-worker.js"
+  "fsrs-review-log.js"
   "fsrs-scheduler.js"
   "gemini-client.js"
   "grammar-dashboard.js"
   "grammar-rules.json"
   "grammar-submissions.js"
   "grammar-chapters.js"
+  "grammar-compass.js"
   "grammar-vault.js"
   "grammar-tracker.js"
   "example-translator.js"
@@ -84,12 +87,21 @@ WEB_FILES=(
   "sw.js"
   "streak-service.js"
   "segmented-slider.js"
+  "haptics-service.js"
+  "retrieval-tempo.js"
+  "retrieval-scaffolding.js"
+  "lemma-service.js"
+  "keyboard-compat.js"
+  "reader-research.js"
+  "visual-feedback-mode.js"
   "sweet-spot.js"
   "synonym-branches.js"
   "ux-assistant.js"
   "vocab-calendar.js"
   "vocab-podcast.js"
+  "podcast-studio.js"
   "vocab.json"
+  "widget-bridge.js"
 )
 for f in "${WEB_FILES[@]}"; do
   if [[ -f "${V2_DIR}/${f}" ]]; then
@@ -127,20 +139,24 @@ echo "[3/7] Linking resources and bundling assets..."
   --java "${BUILD_DIR}/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 15 \
+  --version-code 16 \
   --version-name "2.4.0" \
   -o "${BUILD_DIR}/unaligned.apk" \
   "${BUILD_DIR}/compiled_res/res.zip"
 
-# 5. Compile Java sources (MainActivity + Samsung Widget Provider)
-echo "[4/7] Compiling MainActivity.java & VocabelnWidgetProvider.java..."
+# 5. Compile Java sources (MainActivity + 4 Liquid Glass / Material You Widgets)
+echo "[4/7] Compiling MainActivity.java & 4 Android Widget providers..."
 javac \
   --release 11 \
   -Xlint:all \
   -classpath "${PLATFORM_JAR}" \
   -d "${BUILD_DIR}/classes" \
   "${BUILD_DIR}/gen/com/vocabeln/app/R.java" \
+  "${SCRIPT_DIR}/src/com/vocabeln/app/WidgetTheme.java" \
+  "${SCRIPT_DIR}/src/com/vocabeln/app/WordDeckWidget.java" \
+  "${SCRIPT_DIR}/src/com/vocabeln/app/VocabelnListWidgetService.java" \
   "${SCRIPT_DIR}/src/com/vocabeln/app/VocabelnWidgetProvider.java" \
+  "${SCRIPT_DIR}/src/com/vocabeln/app/VocabelnLargeWidgetProvider.java" \
   "${SCRIPT_DIR}/src/com/vocabeln/app/StreakWidgetProvider.java" \
   "${SCRIPT_DIR}/src/com/vocabeln/app/MainActivity.java"
 

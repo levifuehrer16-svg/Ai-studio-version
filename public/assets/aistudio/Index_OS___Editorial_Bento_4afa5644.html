@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Index OS — Editorial Bento</title>
+
+  <!-- Google Fonts: Newsreader (Wordmark & Hero-Wort), Plus Jakarta Sans (Text), JetBrains Mono (Struktur & Metadaten) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    /* ==========================================================================
+       Index OS — Editorial / Quiet Scholar Design Tokens
+       Matte, augenschonende Flächen + Liquid Glass nur für schwebende Elemente
+       ========================================================================== */
+    :root {
+      --bg-base: #F2F0EA;
+      --bg-tile: #FAF9F5;
+      --bg-tile-deep: #EFECE4;
+      --bg-control: #F2F0EA;
+      --bg-control-hover: #E7E4DC;
+      --border-hairline: rgba(28, 27, 24, 0.10);
+      --border-strong: rgba(28, 27, 24, 0.22);
+
+      --ink-primary: #181816;
+      --ink-secondary: #6B6962;
+      --ink-muted: #8E8B82;
+
+      --btn-primary-bg: #181816;
+      --btn-primary-text: #FAF9F5;
+
+      --accent-sage: #3D6250;
+      --accent-sage-bg: rgba(61, 98, 80, 0.10);
+      --accent-warm: #A65E3E;
+      --accent-warm-bg: rgba(166, 94, 62, 0.10);
+
+      /* Targeted Liquid Glass (Header & Modal ONLY) */
+      --glass-float: rgba(242, 240, 234, 0.78);
+      --glass-modal: rgba(250, 249, 245, 0.86);
+      --glass-border: rgba(28, 27, 24, 0.12);
+      --glass-shadow: 0 12px 32px -10px rgba(24, 24, 22, 0.10);
+    }
+
+    body.theme-slate {
+      --bg-base: #0F1114;
+      --bg-tile: #16191E;
+      --bg-tile-deep: #121519;
+      --bg-control: #1D2128;
+      --bg-control-hover: #262B34;
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.18);
+
+      --ink-primary: #ECEAE4;
+      --ink-secondary: #8C919B;
+      --ink-muted: #656A74;
+
+      --btn-primary-bg: #ECEAE4;
+      --btn-primary-text: #0F1114;
+
+      --accent-sage: #7BA891;
+      --accent-sage-bg: rgba(123, 168, 145, 0.13);
+      --accent-warm: #CE916E;
+      --accent-warm-bg: rgba(206, 145, 110, 0.13);
+
+      /* Targeted Liquid Glass (Header & Modal ONLY) */
+      --glass-float: rgba(15, 17, 20, 0.78);
+      --glass-modal: rgba(22, 25, 30, 0.88);
+      --glass-border: rgba(255, 255, 255, 0.10);
+      --glass-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      color: var(--ink-primary);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.25s ease, color 0.2s ease;
+      overflow-x: hidden;
+    }
+
+    .font-serif-editorial { font-family: 'Newsreader', Georgia, serif; }
+    .font-mono-meta { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* ==========================================================================
+       Architectural Bento Surfaces (Crisp 8px–10px corners, 1px hairline border)
+       ========================================================================== */
+    .bento-tile {
+      background-color: var(--bg-tile);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      transition: border-color 0.2s ease, background-color 0.25s ease;
+    }
+
+    .bento-tile-deep {
+      background-color: var(--bg-tile-deep);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      transition: border-color 0.2s ease, background-color 0.25s ease;
+    }
+
+    /* Structural Mono Tile Header */
+    .tile-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+    }
+
+    /* Targeted Liquid Glass (ONLY for sticky header & modal) */
+    .liquid-header {
+      background-color: var(--glass-float);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      border-bottom: 1px solid var(--glass-border);
+    }
+
+    .liquid-modal {
+      background-color: var(--glass-modal);
+      backdrop-filter: blur(24px) saturate(150%);
+      -webkit-backdrop-filter: blur(24px) saturate(150%);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      box-shadow: var(--glass-shadow);
+    }
+
+    /* Crisp 6px Buttons, Pills & Inputs */
+    .ui-control {
+      background-color: var(--bg-control);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    }
+    .ui-control:hover {
+      background-color: var(--bg-control-hover);
+      border-color: var(--border-strong);
+    }
+    .ui-control:active, .btn-primary:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      border-radius: 6px;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+
+    /* Wordmark */
+    .logo-os-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      padding: 1px 4px;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+    }
+
+    /* Compact Segmented World Slider directly under Logo */
+    .world-slider {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 2px;
+      border-radius: 6px;
+      background-color: var(--bg-control);
+      border: 1px solid var(--border-hairline);
+      width: 172px;
+    }
+
+    .world-slider-thumb {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 2px;
+      width: calc(50% - 2px);
+      border-radius: 4px;
+      background-color: var(--bg-tile);
+      border: 1px solid var(--border-hairline);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .world-slider[data-world="grammatik"] .world-slider-thumb {
+      transform: translateX(100%);
+    }
+
+    .world-slider-btn {
+      position: relative;
+      z-index: 1;
+      padding: 3px 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 500;
+      text-align: center;
+      white-space: nowrap;
+      transition: color 0.18s ease;
+    }
+
+    /* Long-Word Protection (Dynamic scale + safe wrapping) */
+    .hero-word {
+      width: 100%;
+      max-width: 100%;
+      line-height: 1.12;
+      overflow-wrap: break-word;
+      word-break: break-word;
+      hyphens: auto;
+      text-wrap: balance;
+    }
+    .word-short { font-size: clamp(34px, 4.8vw, 54px); }
+    .word-medium { font-size: clamp(26px, 3.6vw, 42px); }
+    .word-long { font-size: clamp(20px, 2.8vw, 32px); }
+
+    /* Focus Mode: hides all secondary tiles for a calm single-surface view */
+    body.focus-mode .bento-secondary { display: none; }
+    body.focus-mode .world-grid {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: calc(100vh - 132px);
+    }
+    body.focus-mode .hero-tile {
+      width: 100%;
+      max-width: 720px;
+      padding: 40px 36px;
+    }
+
+    /* Hairline List Row */
+    .list-row {
+      border-bottom: 1px solid var(--border-hairline);
+      transition: background-color 0.14s ease;
+    }
+    .list-row:last-child { border-bottom: none; }
+    .list-row:hover { background-color: var(--bg-control); }
+    .list-row.active-row { background-color: var(--bg-control); }
+
+    /* Podcast Forced Alignment Highlight */
+    .pod-sentence {
+      color: var(--ink-muted);
+      transition: color 0.2s ease;
+    }
+    .pod-sentence.active {
+      color: var(--ink-primary);
+    }
+
+    /* Crisp Fade-In */
+    .fade-in {
+      animation: fadeIn 0.2s ease forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="flex flex-col">
+
+  <!-- ========================================================================
+       1. STICKY FLOATING LIQUID GLASS HEADER BAR
+       ======================================================================== -->
+  <header class="liquid-header sticky top-0 z-30 w-full">
+    <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+
+      <!-- Links: INDEX OS Logo + direkter Schieberegler darunter -->
+      <div class="flex flex-col items-start gap-2 shrink-0">
+        <div class="flex items-center gap-2 select-none">
+          <span class="font-serif-editorial text-[23px] font-semibold tracking-[-0.02em] leading-none">INDEX</span>
+          <span class="logo-os-tag leading-none">OS</span>
+        </div>
+
+        <!-- Welt-Schieberegler: Vokabeln | Grammatik -->
+        <div id="world-slider" class="world-slider" data-world="vokabeln" role="tablist" aria-label="Lernwelt wählen">
+          <div class="world-slider-thumb"></div>
+          <button id="tab-vokabeln" role="tab" aria-selected="true" class="world-slider-btn" style="color: var(--ink-primary);">Vokabeln</button>
+          <button id="tab-grammatik" role="tab" aria-selected="false" class="world-slider-btn" style="color: var(--ink-secondary);">Grammatik</button>
+        </div>
+      </div>
+
+      <!-- Mitte: Klare Monospace-Navigation -->
+      <nav id="main-nav" class="flex items-center gap-1 overflow-x-auto max-w-full" aria-label="Hauptnavigation">
+        <button data-nav="heute" class="nav-link font-mono-meta text-[12px] font-medium px-3 py-1.5 rounded-[6px] ui-control whitespace-nowrap flex items-center gap-1.5" style="color: var(--ink-primary);">
+          <span>Heute</span>
+          <span id="nav-due-count" class="text-[11px] px-1.5 py-0.2 rounded-[4px]" style="background: var(--bg-tile); border: 1px solid var(--border-hairline);">48</span>
+        </button>
+        <button data-nav="lernen" class="nav-link font-mono-meta text-[12px] px-3 py-1.5 rounded-[6px] hover:underline underline-offset-4 whitespace-nowrap" style="color: var(--ink-secondary);">Lernen</button>
+        <button data-nav="reader" class="nav-link font-mono-meta text-[12px] px-3 py-1.5 rounded-[6px] hover:underline underline-offset-4 whitespace-nowrap" style="color: var(--ink-secondary);">Reader</button>
+        <button data-nav="podcast" class="nav-link font-mono-meta text-[12px] px-3 py-1.5 rounded-[6px] hover:underline underline-offset-4 whitespace-nowrap" style="color: var(--ink-secondary);">Podcast</button>
+        <button data-nav="abitur" class="nav-link font-mono-meta text-[12px] px-3 py-1.5 rounded-[6px] hover:underline underline-offset-4 whitespace-nowrap" style="color: var(--ink-secondary);">Abitur</button>
+      </nav>
+
+      <!-- Rechts: Streak, + Wort, Hell/Schiefer, Einstellungen -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] font-mono-meta text-[11px]" style="border: 1px solid var(--border-hairline); color: var(--ink-secondary);">
+          <span class="w-1.5 h-1.5 rounded-full" style="background: var(--accent-sage);"></span>
+          <span>15 T</span>
+        </div>
+
+        <button id="btn-open-modal" class="ui-control font-mono-meta text-[11px] font-medium px-3 py-1.5 whitespace-nowrap" style="color: var(--ink-primary);">
+          + Wort
+        </button>
+
+        <div class="flex items-center p-0.5 rounded-[6px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">
+          <button id="btn-theme-light" class="font-mono-meta text-[11px] font-medium px-2 py-1 rounded-[4px]" style="background: var(--bg-tile); color: var(--ink-primary);">Hell</button>
+          <button id="btn-theme-slate" class="font-mono-meta text-[11px] px-2 py-1 rounded-[4px]" style="color: var(--ink-secondary);">Schiefer</button>
+        </div>
+
+        <button id="btn-settings" class="ui-control w-8 h-8 flex items-center justify-center shrink-0" style="color: var(--ink-secondary);" title="Einstellungen" aria-label="Einstellungen">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       2. MAIN CONTAINER (12-Spalten-Raster, 12px Abstand)
+       ======================================================================== -->
+  <div class="w-full max-w-[1240px] mx-auto px-4 sm:px-6 py-5 flex-1">
+
+    <!-- ======================================================================
+         WELT 1: VOKABELN
+         ====================================================================== -->
+    <main id="world-vokabeln" class="world-grid grid grid-cols-1 lg:grid-cols-12 gap-3 fade-in">
+
+      <!-- 1. HAUPT-LERNKARTE (8 Spalten) -->
+      <section class="hero-tile bento-tile lg:col-span-8 p-5 sm:p-7 flex flex-col justify-between min-h-[410px] min-w-0">
+        <!-- Kopfzeile -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4" style="border-bottom: 1px solid var(--border-hairline);">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="tile-label">AKTIVE KARTE · PASSIV → AKTIV</span>
+            <span id="v-lang-badge" class="font-mono-meta text-[11px] font-medium px-1.5 py-0.5 rounded-[4px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">EN</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-mono-meta text-[11px] px-2 py-1 rounded-[6px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline); color: var(--ink-secondary);">
+              <span id="v-live-timer" style="color: var(--ink-primary);">0.0s</span>
+              <span> · Median </span>
+              <span id="v-median-text">2.1s</span>
+            </span>
+
+            <button id="v-btn-ignore" class="ui-control font-mono-meta text-[11px] px-2.5 py-1" style="color: var(--ink-secondary);">
+              Zeit ignorieren
+            </button>
+
+            <button class="btn-focus-trigger ui-control font-mono-meta text-[11px] px-2.5 py-1 flex items-center gap-1.5" style="color: var(--ink-primary);">
+              <span class="focus-label">Fokus</span>
+              <span class="opacity-50">[F]</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mitte: Vokabel, Audio & Aufgedeckte Lösung -->
+        <div class="my-8 text-center flex flex-col items-center w-full min-w-0 px-2">
+          <h1 id="v-word" class="hero-word word-short font-serif-editorial font-medium tracking-[-0.02em]">
+            subpoenaed
+          </h1>
+
+          <div class="mt-5 flex items-center justify-center gap-2">
+            <button id="v-btn-speak" class="ui-control px-3 py-1.5 text-[12px] font-medium flex items-center gap-1.5" style="color: var(--ink-primary);">
+              <svg class="w-3.5 h-3.5 opacity-70" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07" />
+              </svg>
+              <span>Anhören</span>
+            </button>
+            <button id="v-btn-slow" class="ui-control px-3 py-1.5 text-[12px] font-medium" style="color: var(--ink-secondary);">
+              Langsam
+            </button>
+          </div>
+
+          <!-- Aufgedeckte Antwort -->
+          <div id="v-answer-panel" class="hidden w-full max-w-[520px] mt-7 pt-6 fade-in" style="border-top: 1px solid var(--border-hairline);">
+            <div id="v-translation" class="text-[21px] font-semibold tracking-[-0.01em] break-words">vorgeladen</div>
+            <div class="mt-2 flex items-center justify-center gap-2 text-[13px]" style="color: var(--ink-secondary);">
+              <span id="v-syn-lang" class="font-mono-meta text-[10px] px-1.5 py-0.5 rounded-[4px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">FR</span>
+              <span id="v-syn-text">assigné à comparaître</span>
+            </div>
+            <p id="v-example" class="mt-3.5 text-[14px] leading-relaxed" style="color: var(--ink-secondary);">
+              „The witness was subpoenaed to appear before the court on Monday.“
+            </p>
+          </div>
+        </div>
+
+        <!-- Unten: Lösung aufdecken ODER FSRS-6 Bewertung -->
+        <div class="pt-4 flex flex-col items-center" style="border-top: 1px solid var(--border-hairline);">
+          <div id="v-reveal-wrap">
+            <button id="v-btn-reveal" class="btn-primary px-6 py-2.5 text-[13px] font-semibold flex items-center gap-2">
+              <span>Lösung aufdecken</span>
+              <span class="font-mono-meta text-[10px] opacity-65">[Space]</span>
+            </button>
+          </div>
+
+          <div id="v-rating-wrap" class="hidden w-full flex-col items-center gap-2.5 fade-in">
+            <div class="w-full grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button data-rating="again" class="v-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">1</span>Nochmal</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--accent-warm);">10m</span>
+              </button>
+              <button data-rating="hard" class="v-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">2</span>Schwer</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--ink-muted);">1T</span>
+              </button>
+              <button data-rating="good" class="v-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">3</span>Gut</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--accent-sage);">4T</span>
+              </button>
+              <button data-rating="easy" class="v-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">4</span>Einfach</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--ink-muted);">9T</span>
+              </button>
+            </div>
+            <div id="v-rating-hint" class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">
+              Vorschlag basierend auf Abrufzeit vs. Median
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. RECHTE SPALTE (4 Spalten, 2 gestapelte Kacheln) -->
+      <div class="bento-secondary lg:col-span-4 flex flex-col gap-3">
+        <!-- Tile A: TAGESRUNDE -->
+        <section class="bento-tile p-5 flex flex-col justify-between flex-1">
+          <div class="flex items-center justify-between">
+            <h2 class="tile-label">TAGESRUNDE</h2>
+            <span class="font-mono-meta text-[11px]" style="color: var(--accent-sage);">FSRS-6</span>
+          </div>
+
+          <div class="my-4">
+            <div class="font-mono-meta text-[34px] font-semibold leading-none tracking-[-0.03em]">
+              <span id="v-stat-done">12</span><span class="text-[18px] font-normal" style="color: var(--ink-muted);"> / 48</span>
+            </div>
+            <div class="mt-3.5 h-[3px] w-full rounded-[2px] overflow-hidden" style="background: var(--bg-control);">
+              <div id="v-daily-bar" class="h-full transition-all duration-300" style="width: 25%; background: var(--ink-primary);"></div>
+            </div>
+          </div>
+
+          <div class="space-y-1 text-[12px]" style="color: var(--ink-secondary);">
+            <div>Noch 1 Karte bis Streak-Sicherung</div>
+            <div id="v-tempo-readout" class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">Ø Tempo 2.1s · Stabil</div>
+          </div>
+        </section>
+
+        <!-- Tile B: PASSIV -> AKTIV -->
+        <section class="bento-tile p-5 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="tile-label">PASSIV → AKTIV</h2>
+            <span class="font-mono-meta text-[10px]" style="color: var(--ink-muted);">≥ 7T &amp; &lt; 3.0s</span>
+          </div>
+
+          <div class="divide-y" style="border-color: var(--border-hairline);">
+            <div class="py-2 flex items-center justify-between text-[13px]">
+              <span class="font-medium truncate">en revanche</span>
+              <span class="font-mono-meta text-[11px]" style="color: var(--accent-sage);">8T · 1.7s</span>
+            </div>
+            <div class="py-2 flex items-center justify-between text-[13px]">
+              <span class="font-medium truncate">ephemeral</span>
+              <span class="font-mono-meta text-[11px]" style="color: var(--ink-secondary);">5T · 2.2s</span>
+            </div>
+            <div class="py-2 flex items-center justify-between text-[13px]">
+              <span class="font-medium truncate">ubiquitous</span>
+              <span class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">6T · 2.4s</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 3. UNTEN LINKS (7 Spalten): LOOP-AUSWAHL (147) -->
+      <section class="bento-secondary bento-tile lg:col-span-7 p-5 min-w-0">
+        <div class="flex items-center justify-between pb-3 mb-1" style="border-bottom: 1px solid var(--border-hairline);">
+          <h2 class="tile-label">LOOP-AUSWAHL (<span id="v-loop-total">147</span>)</h2>
+          <span class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">Klick zum Laden</span>
+        </div>
+
+        <div id="v-loop-list">
+          <!-- Dynamisch per JS befüllt -->
+        </div>
+      </section>
+
+      <!-- 4. UNTEN RECHTS (5 Spalten): OPEN NOTEBOOK · PODCAST -->
+      <section class="bento-secondary bento-tile-deep lg:col-span-5 p-5 flex flex-col justify-between gap-4">
+        <div class="flex items-center justify-between pb-3" style="border-bottom: 1px solid var(--border-hairline);">
+          <div>
+            <h2 class="tile-label">OPEN NOTEBOOK · PODCAST</h2>
+            <div class="text-[13px] font-medium mt-0.5">Tages-Dialog · Forced Alignment</div>
+          </div>
+          <button id="btn-podcast" class="btn-primary w-9 h-9 flex items-center justify-center shrink-0" aria-label="Podcast abspielen">
+            <svg id="icon-play" class="w-4 h-4 fill-current ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+            <svg id="icon-pause" class="w-4 h-4 fill-current hidden" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z" /></svg>
+          </button>
+        </div>
+
+        <div id="podcast-transcript" class="space-y-2 text-[13px] leading-relaxed min-h-[86px]">
+          <!-- Dynamisch per JS befüllt -->
+        </div>
+
+        <div>
+          <div class="h-[3px] w-full rounded-[2px] overflow-hidden" style="background: var(--bg-control);">
+            <div id="podcast-progress" class="h-full transition-all duration-300" style="width: 15%; background: var(--ink-primary);"></div>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between font-mono-meta text-[10px]" style="color: var(--ink-muted);">
+            <span id="podcast-time">00:00</span>
+            <span>04:12</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         WELT 2: GRAMMATIK (Eigenes 12-Spalten Bento-Raster)
+         ====================================================================== -->
+    <main id="world-grammatik" class="world-grid hidden grid-cols-1 lg:grid-cols-12 gap-3 fade-in">
+
+      <!-- 1. HAUPT-GRAMMATIK-KACHEL (8 Spalten): SIGNALWORT-KARTEN | LIVE-DRILL -->
+      <section class="hero-tile bento-tile lg:col-span-8 p-5 sm:p-7 flex flex-col justify-between min-h-[410px] min-w-0">
+        <!-- Kopfzeile mit sauberem Modus-Schalter -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4" style="border-bottom: 1px solid var(--border-hairline);">
+          <div class="flex items-center p-0.5 rounded-[6px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">
+            <button id="g-mode-signal" class="font-mono-meta text-[11px] font-medium px-2.5 py-1 rounded-[4px]" style="background: var(--bg-tile); color: var(--ink-primary);">Signalwort-Karten</button>
+            <button id="g-mode-drill" class="font-mono-meta text-[11px] px-2.5 py-1 rounded-[4px]" style="color: var(--ink-secondary);">Live-Drill</button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="g-timer-box" class="font-mono-meta text-[11px] px-2 py-1 rounded-[6px]" style="background: var(--bg-control); border: 1px solid var(--border-hairline); color: var(--ink-secondary);">
+              <span id="g-live-timer" style="color: var(--ink-primary);">0.0s</span>
+            </span>
+            <button class="btn-focus-trigger ui-control font-mono-meta text-[11px] px-2.5 py-1 flex items-center gap-1.5" style="color: var(--ink-primary);">
+              <span class="focus-label">Fokus</span>
+              <span class="opacity-50">[F]</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- MODUS A: SIGNALWORT-KARTEN -->
+        <div id="g-panel-signal" class="flex-1 flex flex-col justify-between">
+          <div class="my-8 text-center flex flex-col items-center w-full min-w-0 px-2">
+            <span id="sig-badge" class="font-mono-meta text-[11px] px-2 py-0.5 rounded-[4px] mb-3" style="background: var(--bg-control); border: 1px solid var(--border-hairline); color: var(--ink-secondary);">FR · AUSLÖSER</span>
+
+            <h1 id="sig-word" class="hero-word word-short font-serif-editorial font-medium tracking-[-0.02em]">
+              bien que
+            </h1>
+
+            <div id="sig-answer-panel" class="hidden w-full max-w-[500px] mt-7 pt-6 fade-in" style="border-top: 1px solid var(--border-hairline);">
+              <div id="sig-rule" class="text-[20px] font-semibold" style="color: var(--accent-sage);">Subjonctif (Konzession)</div>
+              <p id="sig-example" class="mt-2.5 text-[14px] leading-relaxed" style="color: var(--ink-secondary);">
+                „Bien qu’il soit tard, nous continuons à réviser.“
+              </p>
+            </div>
+          </div>
+
+          <div class="pt-4 flex flex-col items-center" style="border-top: 1px solid var(--border-hairline);">
+            <div id="sig-reveal-wrap">
+              <button id="sig-btn-reveal" class="btn-primary px-6 py-2.5 text-[13px] font-semibold flex items-center gap-2">
+                <span>Regel aufdecken</span>
+                <span class="font-mono-meta text-[10px] opacity-65">[Space]</span>
+              </button>
+            </div>
+
+            <div id="sig-rating-wrap" class="hidden w-full grid-cols-2 sm:grid-cols-4 gap-2 fade-in">
+              <button data-rating="again" class="g-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">1</span>Nochmal</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--accent-warm);">10m</span>
+              </button>
+              <button data-rating="hard" class="g-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">2</span>Schwer</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--ink-muted);">1T</span>
+              </button>
+              <button data-rating="good" class="g-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">3</span>Gut</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--accent-sage);">5T</span>
+              </button>
+              <button data-rating="easy" class="g-fsrs-btn ui-control py-2.5 px-2 flex flex-col items-center">
+                <span class="text-[13px] font-semibold"><span class="font-mono-meta text-[11px] opacity-55 mr-1">4</span>Einfach</span>
+                <span class="font-mono-meta text-[10px] mt-0.5" style="color: var(--ink-muted);">12T</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODUS B: LIVE-DRILL -->
+        <div id="g-panel-drill" class="hidden flex-1 flex-col justify-between fade-in">
+          <div class="my-6 space-y-4">
+            <div>
+              <div id="drill-meta" class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">KAPITEL 01 · FR</div>
+              <h2 id="drill-title" class="mt-1 font-serif-editorial text-[26px] font-medium leading-tight">Subjonctif &amp; Auslöser</h2>
+            </div>
+
+            <div class="p-4 rounded-[8px] text-[16px] leading-relaxed" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">
+              <span id="drill-before">Bien qu’il </span>
+              <input id="drill-input" type="text" autocomplete="off" spellcheck="false" placeholder="Antwort eingeben…"
+                class="inline-block w-full sm:w-[220px] my-1 px-2.5 py-1 rounded-[6px] outline-none font-mono-meta text-[14px]"
+                style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);" />
+              <span id="drill-after"> très tard, il termine son texte.</span>
+            </div>
+
+            <div id="drill-feedback" class="hidden p-3.5 rounded-[6px] text-[13px] leading-relaxed fade-in"></div>
+          </div>
+
+          <div class="pt-4 flex items-center justify-between gap-2" style="border-top: 1px solid var(--border-hairline);">
+            <button id="btn-drill-hint" class="ui-control font-mono-meta text-[11px] px-3 py-1.5" style="color: var(--ink-secondary);">Hinweis</button>
+            <div class="flex items-center gap-2">
+              <button id="btn-drill-check" class="btn-primary px-5 py-2 text-[13px] font-semibold">Prüfen</button>
+              <button id="btn-drill-next" class="hidden ui-control px-4 py-2 text-[13px] font-semibold" style="color: var(--ink-primary);">Nächster Satz →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. RECHTE KACHEL (4 Spalten): GRAMMATIK-KAPITEL (6) -->
+      <section class="bento-secondary bento-tile lg:col-span-4 p-5 flex flex-col justify-between min-w-0">
+        <div>
+          <div class="flex items-center justify-between pb-3 mb-1" style="border-bottom: 1px solid var(--border-hairline);">
+            <h2 class="tile-label">GRAMMATIK-KAPITEL (6)</h2>
+            <span class="font-mono-meta text-[10px]" style="color: var(--ink-muted);">STABILITÄT</span>
+          </div>
+
+          <div id="g-chapter-list">
+            <!-- 6 Kapitel per JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. UNTEN LINKS (7 Spalten): REGEL & AUSNAHMEN -->
+      <section class="bento-secondary bento-tile lg:col-span-7 p-5 flex flex-col justify-between gap-4 min-w-0">
+        <div>
+          <div class="flex items-center justify-between pb-3 mb-3" style="border-bottom: 1px solid var(--border-hairline);">
+            <h2 class="tile-label">REGEL &amp; AUSNAHMEN</h2>
+            <span id="ref-badge" class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">01 · FR</span>
+          </div>
+
+          <div id="ref-core" class="p-3.5 rounded-[6px] text-[14px] leading-relaxed" style="background: var(--bg-control); border: 1px solid var(--border-hairline);">
+            Nach Ausdrücken des Willens, Zweifels oder der Konzession (bien que, avant que, il faut que) steht zwingend der Subjonctif.
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-mono-meta text-[10px] uppercase tracking-[0.08em]" style="color: var(--accent-warm);">Wichtige Ausnahmen</div>
+          <ul id="ref-exceptions" class="space-y-1 text-[13px] leading-relaxed" style="color: var(--ink-secondary);">
+            <!-- Per JS befüllt -->
+          </ul>
+        </div>
+      </section>
+
+      <!-- 4. UNTEN RECHTS (5 Spalten): PRÜFUNGS-IMPULS -->
+      <section class="bento-secondary bento-tile-deep lg:col-span-5 p-5 flex flex-col justify-between gap-4">
+        <div class="flex items-center justify-between pb-3" style="border-bottom: 1px solid var(--border-hairline);">
+          <h2 class="tile-label">PRÜFUNGS-IMPULS</h2>
+          <span class="font-mono-meta text-[11px]" style="color: var(--accent-sage);">18 Min.</span>
+        </div>
+
+        <div>
+          <div class="text-[15px] font-semibold">Satzstellung &amp; Konnektoren</div>
+          <p class="mt-1.5 text-[13px] leading-relaxed" style="color: var(--ink-secondary);">
+            Abitur-Fokus auf S-P-O-Place-Time, Inversion und Konnektoren (en revanche, bien que) kombiniert mit deinen fälligen Vokabeln.
+          </p>
+        </div>
+
+        <div class="pt-3 flex items-center justify-between" style="border-top: 1px solid var(--border-hairline);">
+          <span class="font-mono-meta text-[11px]" style="color: var(--ink-muted);">FSRS-Priorität: Hoch</span>
+          <button id="btn-jump-drill" class="btn-primary px-4 py-2 text-[12px] font-semibold">
+            Live-Drill starten
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================================
+       3. LIQUID GLASS MODAL (+ WORT HINZUFÜGEN)
+       ======================================================================== -->
+  <div id="add-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/30 backdrop-blur-sm">
+    <div class="liquid-modal w-full max-w-[420px] p-6 fade-in">
+      <div class="flex items-center justify-between pb-3 mb-4" style="border-bottom: 1px solid var(--border-hairline);">
+        <div>
+          <h3 class="tile-label" style="color: var(--ink-primary);">NEUES WORT HINZUFÜGEN</h3>
+          <p class="text-[12px] mt-0.5" style="color: var(--ink-secondary);">Startet passiv im FSRS-6 Loop</p>
+        </div>
+        <button id="btn-close-modal" class="ui-control w-7 h-7 flex items-center justify-center font-mono-meta text-[12px]" style="color: var(--ink-secondary);">✕</button>
+      </div>
+
+      <form id="add-form" class="space-y-3">
+        <div class="flex gap-2">
+          <input id="in-word" type="text" required placeholder="Vokabel (z. B. perspicacious)"
+            class="flex-1 px-3 py-2 rounded-[6px] outline-none text-[13px]"
+            style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);" />
+          <select id="in-lang" class="px-2.5 py-2 rounded-[6px] outline-none font-mono-meta text-[12px]"
+            style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);">
+            <option value="EN">EN</option>
+            <option value="FR">FR</option>
+          </select>
+        </div>
+
+        <input id="in-meaning" type="text" required placeholder="Deutsche Bedeutung"
+          class="w-full px-3 py-2 rounded-[6px] outline-none text-[13px]"
+          style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);" />
+
+        <input id="in-syn" type="text" placeholder="FR / EN Synonym (optional)"
+          class="w-full px-3 py-2 rounded-[6px] outline-none text-[13px]"
+          style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);" />
+
+        <input id="in-example" type="text" placeholder="Beispielsatz (optional)"
+          class="w-full px-3 py-2 rounded-[6px] outline-none text-[13px]"
+          style="background: var(--bg-tile); color: var(--ink-primary); border: 1px solid var(--border-strong);" />
+
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" id="btn-cancel-modal" class="ui-control px-3.5 py-2 text-[12px] font-medium" style="color: var(--ink-secondary);">Abbrechen</button>
+          <button type="submit" class="btn-primary px-4 py-2 text-[12px] font-semibold">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Dezenter Toast (kein alert()) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden liquid-modal px-3.5 py-2 font-mono-meta text-[11px] fade-in">
+    <span id="toast-msg">Gespeichert</span>
+  </div>
+
+  <!-- ========================================================================
+       4. VANILLA JS LOGIK
+       ======================================================================== -->
+  <script>
+    // ------------------------------------------------------------------------
+    // DATEN: WELT 1 (VOKABELN)
+    // ------------------------------------------------------------------------
+    const vocabDeck = [
+      {
+        lang: 'EN',
+        speechLang: 'en-US',
+        word: 'subpoenaed',
+        translation: 'vorgeladen',
+        synLang: 'FR',
+        synText: 'assigné à comparaître',
+        example: '„The witness was subpoenaed to appear before the court on Monday.“',
+        interval: '1T'
+      },
+      {
+        lang: 'FR',
+        speechLang: 'fr-FR',
+        word: 'en revanche',
+        translation: 'hingegen, im Gegenzug',
+        synLang: 'EN',
+        synText: 'on the other hand',
+        example: '„Il pleut aujourd’hui ; en revanche, il fera beau demain.“',
+        interval: '8T'
+      },
+      {
+        lang: 'EN',
+        speechLang: 'en-US',
+        word: 'ephemeral',
+        translation: 'flüchtig, vergänglich',
+        synLang: 'FR',
+        synText: 'éphémère',
+        example: '„Fame in the digital age is often surprisingly ephemeral.“',
+        interval: '5T'
+      },
+      {
+        lang: 'FR',
+        speechLang: 'fr-FR',
+        word: 'anticonstitutionnellement',
+        translation: 'verfassungswidrig',
+        synLang: 'EN',
+        synText: 'unconstitutionally',
+        example: '„Cette mesure a été adoptée anticonstitutionnellement.“',
+        interval: '3T'
+      }
+    ];
+
+    // ------------------------------------------------------------------------
+    // DATEN: WELT 2 (6 GRAMMATIK-KAPITEL & SIGNALWORT-KARTEN)
+    // ------------------------------------------------------------------------
+    const grammarChapters = [
+      {
+        id: '01',
+        lang: 'FR',
+        title: 'Subjonctif & Auslöser',
+        stability: 62,
+        core: 'Nach Ausdrücken des Willens, Zweifels, Gefühls oder der Konzession (bien que, avant que, il faut que) steht zwingend der Subjonctif.',
+        exceptions: [
+          'Nach „espérer que“ und „après que“ steht im Standardfranzösischen der Indikativ.',
+          'Bei gleichem Subjekt im Haupt- und Nebensatz wird meist der Infinitiv genutzt (avant de partir).'
+        ],
+        drill: {
+          before: 'Bien qu’il ',
+          after: ' très tard, il termine son texte.',
+          answer: 'soit',
+          alternatives: ['soit'],
+          hint: '3. Person Singular Subjonctif présent von „être“.'
+        }
+      },
+      {
+        id: '02',
+        lang: 'FR / EN',
+        title: 'Zeitenfolge & Si-Sätze',
+        stability: 74,
+        core: 'Typ I: Présent → Futur | Typ II: Imparfait → Conditionnel présent | Typ III: Plus-que-parfait → Conditionnel passé.',
+        exceptions: [
+          'Im „si“-Satz (FR) und „if“-Satz (EN) steht niemals das Conditionnel bzw. „would“.',
+          'Mixed Conditionals verbinden eine vergangene Bedingung (Typ III) mit einer heutigen Folge (Typ II).'
+        ],
+        drill: {
+          before: 'Si j’avais plus de temps, je ',
+          after: ' ce roman.',
+          answer: 'lirais',
+          alternatives: ['lirais'],
+          hint: 'Conditionnel présent von „lire“ (1. Person Singular).'
+        }
+      },
+      {
+        id: '03',
+        lang: 'EN',
+        title: 'Satzstellung S-P-O-Place-Time',
+        stability: 84,
+        core: 'Im englischen Aussagesatz gilt die feste Reihenfolge Subjekt – Prädikat – Objekt – Ort (Place) – Zeit (Time).',
+        exceptions: [
+          'Zeitangaben dürfen zur Betonung an den Satzanfang gestellt werden („Yesterday, the witness was subpoenaed in London.“).',
+          'Nach negativen Auslösern am Satzanfang (hardly, never) folgt Inversion.'
+        ],
+        drill: {
+          before: 'The witness was subpoenaed ',
+          after: '.',
+          answer: 'in London yesterday',
+          alternatives: ['in london yesterday'],
+          hint: 'Erst Ort (in London), dann Zeit (yesterday).'
+        }
+      },
+      {
+        id: '04',
+        lang: 'FR',
+        title: 'Participe Présent & Gérondif',
+        stability: 68,
+        core: 'Das Gérondif (en + Stamm der nous-Form + -ant) drückt Gleichzeitigkeit, Art und Weise oder eine Bedingung aus.',
+        exceptions: [
+          'Nur drei unregelmäßige Formen: en étant (être), en ayant (avoir), en sachant (savoir).',
+          'Das Gérondif muss sich immer auf das Subjekt des Hauptsatzes beziehen.'
+        ],
+        drill: {
+          before: 'Il enrichit son vocabulaire ',
+          after: ' des articles chaque matin.',
+          answer: 'en lisant',
+          alternatives: ['en lisant'],
+          hint: 'en + nous-Stamm (lis-) + -ant.'
+        }
+      },
+      {
+        id: '05',
+        lang: 'EN',
+        title: 'Inversion & Emphase',
+        stability: 59,
+        core: 'Steht ein einschränkendes oder negatives Adverbial am Satzanfang (Hardly, Seldom, Not only), kehrt sich die Wortstellung um: Hilfsverb + Subjekt + Vollverb.',
+        exceptions: [
+          'Ohne Hilfsverb im Simple Present / Simple Past wird „do / does / did“ ergänzt.',
+          'Nach „Hardly … when“ und „No sooner … than“ steht fast immer das Past Perfect.'
+        ],
+        drill: {
+          before: 'Hardly ',
+          after: ' arrived when the phone rang.',
+          answer: 'had he',
+          alternatives: ['had he', 'had she', 'had they'],
+          hint: 'Past Perfect Inversion: had + Subjekt.'
+        }
+      },
+      {
+        id: '06',
+        lang: 'EN / FR',
+        title: 'Indirekte Rede',
+        stability: 81,
+        core: 'Steht das einleitende Verb in der Vergangenheit (said, a dit), verschieben sich die Zeiten im Nebensatz um eine Stufe zurück (Backshift).',
+        exceptions: [
+          'Bei zeitlosen Tatsachen oder präsentischem Einleitungsverb entfällt der Backshift.',
+          'Orts- und Zeitangaben passen sich an (here → there, yesterday → the day before).'
+        ],
+        drill: {
+          before: 'The lawyer stated that the court ',
+          after: ' the evidence.',
+          answer: 'would review',
+          alternatives: ['would review'],
+          hint: 'Backshift nach „stated“: will → would.'
+        }
+      }
+    ];
+
+    const signalCards = [
+      { chapterIdx: 0, badge: 'FR · KONZESSION', word: 'bien que', rule: 'Subjonctif (Konzession)', example: '„Bien qu’il soit tard, nous continuons à réviser.“' },
+      { chapterIdx: 1, badge: 'FR · ZEITDAUER', word: 'depuis', rule: 'Présent / Imparfait (andauernde Handlung)', example: '„J’apprends le français depuis trois ans.“' },
+      { chapterIdx: 0, badge: 'FR · VORZEITIGKEIT', word: 'avant que', rule: 'Subjonctif (+ ne explétif)', example: '„Pars avant qu’il ne pleuve.“' },
+      { chapterIdx: 1, badge: 'EN · ASPEKT', word: 'since / for', rule: 'Present Perfect', example: '„I have lived here since 2022.“' },
+      { chapterIdx: 4, badge: 'EN · INVERSION', word: 'hardly … when', rule: 'Past Perfect Inversion', example: '„Hardly had he arrived when the bell rang.“' }
+    ];
+
+    // ------------------------------------------------------------------------
+    // ZUSTAND
+    // ------------------------------------------------------------------------
+    let currentWorld = 'vokabeln'; // 'vokabeln' | 'grammatik'
+    let grammarSubMode = 'signal'; // 'signal' | 'drill'
+    let vocabIdx = 0;
+    let signalIdx = 0;
+    let chapterIdx = 0;
+
+    let dailyDone = 12;
+    const dailyGoal = 48;
+    let dueCount = 48;
+    let loopTotal = 147;
+
+    let recentTimes = [1.8, 2.3, 2.0, 2.4, 2.1];
+    let startTime = performance.now();
+    let timerId = null;
+    let elapsed = 0;
+    let ignoreTime = false;
+    let vocabRevealed = false;
+    let signalRevealed = false;
+
+    // ------------------------------------------------------------------------
+    // HILFSFUNKTIONEN
+    // ------------------------------------------------------------------------
+    function calcMedian(arr) {
+      const s = [...arr].sort((a, b) => a - b);
+      const m = Math.floor(s.length / 2);
+      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    }
+
+    function applyWordScale(el, text) {
+      el.classList.remove('word-short', 'word-medium', 'word-long');
+      if (text.length > 20) el.classList.add('word-long');
+      else if (text.length > 13) el.classList.add('word-medium');
+      else el.classList.add('word-short');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add('hidden'), 2200);
+    }
+
+    function startActiveTimer() {
+      clearInterval(timerId);
+      startTime = performance.now();
+      elapsed = 0;
+      ignoreTime = false;
+      updateIgnoreUI();
+
+      timerId = setInterval(() => {
+        elapsed = Math.min(20, (performance.now() - startTime) / 1000);
+        if (currentWorld === 'vokabeln') {
+          document.getElementById('v-live-timer').textContent = `${elapsed.toFixed(1)}s`;
+        } else if (grammarSubMode === 'signal') {
+          document.getElementById('g-live-timer').textContent = `${elapsed.toFixed(1)}s`;
+        }
+      }, 100);
+    }
+
+    function updateIgnoreUI() {
+      const btn = document.getElementById('v-btn-ignore');
+      btn.textContent = ignoreTime ? 'Zeit ignoriert' : 'Zeit ignorieren';
+      btn.style.color = ignoreTime ? 'var(--accent-warm)' : 'var(--ink-secondary)';
+      btn.style.borderColor = ignoreTime ? 'var(--accent-warm)' : 'var(--border-hairline)';
+    }
+
+    // ------------------------------------------------------------------------
+    // WELT-SCHIEBEREGLER (Vokabeln <-> Grammatik)
+    // ------------------------------------------------------------------------
+    const worldSlider = document.getElementById('world-slider');
+    const tabVocab = document.getElementById('tab-vokabeln');
+    const tabGrammar = document.getElementById('tab-grammatik');
+
+    function switchWorld(world) {
+      currentWorld = world;
+      worldSlider.setAttribute('data-world', world);
+
+      if (world === 'vokabeln') {
+        tabVocab.setAttribute('aria-selected', 'true');
+        tabGrammar.setAttribute('aria-selected', 'false');
+        tabVocab.style.color = 'var(--ink-primary)';
+        tabGrammar.style.color = 'var(--ink-secondary)';
+        document.getElementById('world-vokabeln').classList.remove('hidden');
+        document.getElementById('world-grammatik').classList.add('hidden');
+        if (!vocabRevealed) startActiveTimer();
+      } else {
+        tabVocab.setAttribute('aria-selected', 'false');
+        tabGrammar.setAttribute('aria-selected', 'true');
+        tabGrammar.style.color = 'var(--ink-primary)';
+        tabVocab.style.color = 'var(--ink-secondary)';
+        document.getElementById('world-vokabeln').classList.add('hidden');
+        document.getElementById('world-grammatik').classList.remove('hidden');
+        renderGrammarChapters();
+        renderChapterReference();
+        if (grammarSubMode === 'signal' && !signalRevealed) startActiveTimer();
+      }
+    }
+
+    tabVocab.addEventListener('click', () => switchWorld('vokabeln'));
+    tabGrammar.addEventListener('click', () => switchWorld('grammatik'));
+
+    // ------------------------------------------------------------------------
+    // WELT 1: VOKABELN
+    // ------------------------------------------------------------------------
+    function renderVocabLoop() {
+      const list = document.getElementById('v-loop-list');
+      document.getElementById('v-loop-total').textContent = loopTotal;
+      list.innerHTML = '';
+
+      vocabDeck.forEach((c, idx) => {
+        const isCurrent = idx === (vocabIdx % vocabDeck.length);
+        const row = document.createElement('button');
+        row.className = `list-row w-full py-2.5 px-2.5 -mx-2.5 rounded-[6px] flex items-center justify-between gap-3 text-left ${isCurrent ? 'active-row' : ''}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="font-mono-meta text-[10px] px-1.5 py-0.5 rounded-[4px] shrink-0" style="background: var(--bg-control); border: 1px solid var(--border-hairline); color: var(--ink-secondary);">${c.lang}</span>
+            <div class="min-w-0">
+              <div class="text-[14px] font-semibold truncate">${c.word}</div>
+              <div class="text-[12px] truncate" style="color: var(--ink-secondary);">${c.translation} · <span class="font-mono-meta text-[11px]">${c.synLang}:</span> ${c.synText}</div>
+            </div>
+          </div>
+          <span class="font-mono-meta text-[11px] shrink-0" style="color: var(--ink-muted);">${c.interval}</span>
+        `;
+        row.addEventListener('click', () => {
+          vocabIdx = idx;
+          loadVocabCard(vocabIdx);
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function loadVocabCard(idx) {
+      const c = vocabDeck[idx % vocabDeck.length];
+      vocabRevealed = false;
+
+      document.getElementById('v-lang-badge').textContent = c.lang;
+      const wordEl = document.getElementById('v-word');
+      wordEl.textContent = c.word;
+      applyWordScale(wordEl, c.word);
+
+      document.getElementById('v-translation').textContent = c.translation;
+      document.getElementById('v-syn-lang').textContent = c.synLang;
+      document.getElementById('v-syn-text').textContent = c.synText;
+      document.getElementById('v-example').textContent = c.example;
+
+      document.getElementById('v-answer-panel').classList.add('hidden');
+      document.getElementById('v-rating-wrap').classList.add('hidden');
+      document.getElementById('v-rating-wrap').classList.remove('flex');
+      document.getElementById('v-reveal-wrap').classList.remove('hidden');
+
+      document.querySelectorAll('.v-fsrs-btn').forEach(b => {
+        b.style.borderColor = 'var(--border-hairline)';
+        b.style.backgroundColor = 'var(--bg-control)';
+      });
+
+      renderVocabLoop();
+      if (currentWorld === 'vokabeln') startActiveTimer();
+    }
+
+    function revealVocab() {
+      if (vocabRevealed) return;
+      vocabRevealed = true;
+      clearInterval(timerId);
+
+      document.getElementById('v-answer-panel').classList.remove('hidden');
+      document.getElementById('v-reveal-wrap').classList.add('hidden');
+      document.getElementById('v-rating-wrap').classList.remove('hidden');
+      document.getElementById('v-rating-wrap').classList.add('flex');
+
+      const hintEl = document.getElementById('v-rating-hint');
+      if (!ignoreTime) {
+        const med = calcMedian(recentTimes);
+        let sug = 'good';
+        if (elapsed < med * 0.85) sug = 'easy';
+        else if (elapsed > med * 1.8) sug = 'hard';
+        const target = document.querySelector(`.v-fsrs-btn[data-rating="${sug}"]`);
+        if (target) {
+          target.style.borderColor = 'var(--accent-sage)';
+          target.style.backgroundColor = 'var(--accent-sage-bg)';
+        }
+        hintEl.textContent = `Abruf in ${elapsed.toFixed(1)}s · Vorschlag markiert`;
+      } else {
+        hintEl.textContent = 'Zeit ignoriert · frei bewerten';
+      }
+    }
+
+    function rateVocab() {
+      if (!ignoreTime && elapsed > 0.2) {
+        recentTimes.push(Number(elapsed.toFixed(1)));
+        if (recentTimes.length > 8) recentTimes.shift();
+        const med = calcMedian(recentTimes).toFixed(1);
+        document.getElementById('v-median-text').textContent = `${med}s`;
+        document.getElementById('v-tempo-readout').textContent = `Ø Tempo ${med}s · Stabil`;
+      }
+
+      dailyDone = Math.min(dailyGoal, dailyDone + 1);
+      dueCount = Math.max(0, dueCount - 1);
+      document.getElementById('v-stat-done').textContent = dailyDone;
+      document.getElementById('nav-due-count').textContent = dueCount;
+      document.getElementById('v-daily-bar').style.width = `${Math.min(100, (dailyDone / dailyGoal) * 100)}%`;
+
+      vocabIdx = (vocabIdx + 1) % vocabDeck.length;
+      loadVocabCard(vocabIdx);
+    }
+
+    function speakVocab(rate = 1) {
+      if (!('speechSynthesis' in window)) return;
+      const c = vocabDeck[vocabIdx % vocabDeck.length];
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(c.word);
+      u.lang = c.speechLang;
+      u.rate = rate;
+      window.speechSynthesis.speak(u);
+    }
+
+    document.getElementById('v-btn-reveal').addEventListener('click', revealVocab);
+    document.getElementById('v-btn-speak').addEventListener('click', () => speakVocab(1));
+    document.getElementById('v-btn-slow').addEventListener('click', () => speakVocab(0.68));
+    document.getElementById('v-btn-ignore').addEventListener('click', () => {
+      ignoreTime = !ignoreTime;
+      updateIgnoreUI();
+    });
+    document.querySelectorAll('.v-fsrs-btn').forEach(b => b.addEventListener('click', rateVocab));
+
+    // ------------------------------------------------------------------------
+    // WELT 2: GRAMMATIK
+    // ------------------------------------------------------------------------
+    function setGrammarSubMode(mode) {
+      grammarSubMode = mode;
+      const btnSig = document.getElementById('g-mode-signal');
+      const btnDrill = document.getElementById('g-mode-drill');
+      const panelSig = document.getElementById('g-panel-signal');
+      const panelDrill = document.getElementById('g-panel-drill');
+      const timerBox = document.getElementById('g-timer-box');
+
+      if (mode === 'signal') {
+        btnSig.style.background = 'var(--bg-tile)';
+        btnSig.style.color = 'var(--ink-primary)';
+        btnDrill.style.background = 'transparent';
+        btnDrill.style.color = 'var(--ink-secondary)';
+        panelSig.classList.remove('hidden');
+        panelDrill.classList.add('hidden');
+        panelDrill.classList.remove('flex');
+        timerBox.classList.remove('hidden');
+        loadSignalCard(signalIdx);
+      } else {
+        btnDrill.style.background = 'var(--bg-tile)';
+        btnDrill.style.color = 'var(--ink-primary)';
+        btnSig.style.background = 'transparent';
+        btnSig.style.color = 'var(--ink-secondary)';
+        panelSig.classList.add('hidden');
+        panelDrill.classList.remove('hidden');
+        panelDrill.classList.add('flex');
+        timerBox.classList.add('hidden');
+        clearInterval(timerId);
+        loadDrillForChapter(chapterIdx);
+      }
+    }
+
+    document.getElementById('g-mode-signal').addEventListener('click', () => setGrammarSubMode('signal'));
+    document.getElementById('g-mode-drill').addEventListener('click', () => setGrammarSubMode('drill'));
+
+    function loadSignalCard(idx) {
+      const s = signalCards[idx % signalCards.length];
+      signalRevealed = false;
+      chapterIdx = s.chapterIdx;
+
+      document.getElementById('sig-badge').textContent = s.badge;
+      const wordEl = document.getElementById('sig-word');
+      wordEl.textContent = s.word;
+      applyWordScale(wordEl, s.word);
+
+      document.getElementById('sig-rule').textContent = s.rule;
+      document.getElementById('sig-example').textContent = s.example;
+
+      document.getElementById('sig-answer-panel').classList.add('hidden');
+      document.getElementById('sig-rating-wrap').classList.add('hidden');
+      document.getElementById('sig-rating-wrap').classList.remove('grid');
+      document.getElementById('sig-reveal-wrap').classList.remove('hidden');
+
+      renderGrammarChapters();
+      renderChapterReference();
+      if (currentWorld === 'grammatik' && grammarSubMode === 'signal') startActiveTimer();
+    }
+
+    function revealSignal() {
+      if (signalRevealed) return;
+      signalRevealed = true;
+      clearInterval(timerId);
+
+      document.getElementById('sig-answer-panel').classList.remove('hidden');
+      document.getElementById('sig-reveal-wrap').classList.add('hidden');
+      document.getElementById('sig-rating-wrap').classList.remove('hidden');
+      document.getElementById('sig-rating-wrap').classList.add('grid');
+    }
+
+    function rateSignal() {
+      signalIdx = (signalIdx + 1) % signalCards.length;
+      loadSignalCard(signalIdx);
+    }
+
+    document.getElementById('sig-btn-reveal').addEventListener('click', revealSignal);
+    document.querySelectorAll('.g-fsrs-btn').forEach(b => b.addEventListener('click', rateSignal));
+
+    function renderGrammarChapters() {
+      const list = document.getElementById('g-chapter-list');
+      list.innerHTML = '';
+      grammarChapters.forEach((ch, idx) => {
+        const isSelected = idx === chapterIdx;
+        const btn = document.createElement('button');
+        btn.className = `list-row w-full py-2.5 px-2 -mx-2 rounded-[6px] flex items-center justify-between gap-2 text-left ${isSelected ? 'active-row' : ''}`;
+        const badgeColor = ch.stability < 65 ? 'var(--accent-warm)' : 'var(--accent-sage)';
+
+        btn.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-mono-meta text-[11px] shrink-0" style="color: var(--ink-muted);">${ch.id}.</span>
+            <span class="text-[13px] font-medium truncate">${ch.title}</span>
+          </div>
+          <span class="font-mono-meta text-[11px] shrink-0" style="color: ${badgeColor};">${ch.stability}%</span>
+        `;
+        btn.addEventListener('click', () => {
+          chapterIdx = idx;
+          renderGrammarChapters();
+          renderChapterReference();
+          if (grammarSubMode === 'drill') {
+            loadDrillForChapter(chapterIdx);
+          } else {
+            const match = signalCards.findIndex(s => s.chapterIdx === idx);
+            if (match !== -1) {
+              signalIdx = match;
+              loadSignalCard(signalIdx);
+            }
+          }
+        });
+        list.appendChild(btn);
+      });
+    }
+
+    function renderChapterReference() {
+      const ch = grammarChapters[chapterIdx];
+      document.getElementById('ref-badge').textContent = `${ch.id} · ${ch.lang}`;
+      document.getElementById('ref-core').textContent = ch.core;
+      document.getElementById('ref-exceptions').innerHTML = ch.exceptions
+        .map(ex => `<li class="flex items-start gap-2"><span class="font-mono-meta opacity-50">—</span><span>${ex}</span></li>`)
+        .join('');
+    }
+
+    function loadDrillForChapter(idx) {
+      const ch = grammarChapters[idx];
+      document.getElementById('drill-meta').textContent = `KAPITEL ${ch.id} · ${ch.lang}`;
+      document.getElementById('drill-title').textContent = ch.title;
+      document.getElementById('drill-before').textContent = ch.drill.before;
+      document.getElementById('drill-after').textContent = ch.drill.after;
+
+      document.getElementById('drill-input').value = '';
+      document.getElementById('drill-feedback').classList.add('hidden');
+      document.getElementById('btn-drill-check').classList.remove('hidden');
+      document.getElementById('btn-drill-next').classList.add('hidden');
+    }
+
+    function checkDrill() {
+      const ch = grammarChapters[chapterIdx];
+      const val = document.getElementById('drill-input').value.trim().toLowerCase();
+      const ok = ch.drill.alternatives.some(a => a.toLowerCase() === val);
+      const fb = document.getElementById('drill-feedback');
+      fb.classList.remove('hidden');
+      fb.style.background = ok ? 'var(--accent-sage-bg)' : 'var(--accent-warm-bg)';
+      fb.style.border = `1px solid ${ok ? 'var(--accent-sage)' : 'var(--accent-warm)'}`;
+      fb.innerHTML = ok
+        ? `<strong>Richtig.</strong> „${ch.drill.answer}“ — Regel sauber angewendet.`
+        : `<strong>Lösung:</strong> „${ch.drill.answer}“ — ${ch.drill.hint}`;
+
+      document.getElementById('btn-drill-check').classList.add('hidden');
+      document.getElementById('btn-drill-next').classList.remove('hidden');
+    }
+
+    document.getElementById('btn-drill-check').addEventListener('click', checkDrill);
+    document.getElementById('drill-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); checkDrill(); }
+    });
+    document.getElementById('btn-drill-hint').addEventListener('click', () => {
+      const fb = document.getElementById('drill-feedback');
+      fb.classList.remove('hidden');
+      fb.style.background = 'var(--bg-control)';
+      fb.style.border = '1px solid var(--border-hairline)';
+      fb.textContent = `Hinweis: ${grammarChapters[chapterIdx].drill.hint}`;
+    });
+    document.getElementById('btn-drill-next').addEventListener('click', () => {
+      chapterIdx = (chapterIdx + 1) % grammarChapters.length;
+      renderGrammarChapters();
+      renderChapterReference();
+      loadDrillForChapter(chapterIdx);
+    });
+    document.getElementById('btn-jump-drill').addEventListener('click', () => {
+      chapterIdx = 2; // S-P-O-Place-Time
+      renderGrammarChapters();
+      renderChapterReference();
+      setGrammarSubMode('drill');
+      showToast('Live-Drill: Satzstellung geladen');
+    });
+
+    // ------------------------------------------------------------------------
+    // PODCAST FORCED ALIGNMENT (Satz-Hervorhebung)
+    // ------------------------------------------------------------------------
+    const podSentences = [
+      '„Wenn ein Zeuge subpoenaed wird, muss er vor Gericht erscheinen.“',
+      '„En revanche drückt einen eleganten Gegensatz aus — im Gegenzug.“',
+      '„Und ephemeral beschreibt alles Flüchtige, das rasch vergeht.“'
+    ];
+    let podPlaying = false;
+    let podIdx = 0;
+    let podSec = 0;
+    let podTimer = null;
+
+    function renderPodcast() {
+      const box = document.getElementById('podcast-transcript');
+      box.innerHTML = podSentences
+        .map((s, i) => `<p class="pod-sentence ${i === podIdx ? 'active' : ''}">${s}</p>`)
+        .join('');
+      document.getElementById('podcast-progress').style.width = `${Math.round(((podIdx + 1) / podSentences.length) * 100)}%`;
+    }
+
+    document.getElementById('btn-podcast').addEventListener('click', () => {
+      podPlaying = !podPlaying;
+      document.getElementById('icon-play').classList.toggle('hidden', podPlaying);
+      document.getElementById('icon-pause').classList.toggle('hidden', !podPlaying);
+      if (podPlaying) {
+        renderPodcast();
+        podTimer = setInterval(() => {
+          podSec += 3;
+          podIdx = (podIdx + 1) % podSentences.length;
+          const m = String(Math.floor(podSec / 60)).padStart(2, '0');
+          const s = String(podSec % 60).padStart(2, '0');
+          document.getElementById('podcast-time').textContent = `${m}:${s}`;
+          renderPodcast();
+        }, 2600);
+      } else {
+        clearInterval(podTimer);
+      }
+    });
+
+    // ------------------------------------------------------------------------
+    // FOKUS-MODUS, THEME-SWITCH, NAV & + WORT MODAL
+    // ------------------------------------------------------------------------
+    function toggleFocus(forceOff = false) {
+      const active = forceOff
+        ? (document.body.classList.remove('focus-mode'), false)
+        : document.body.classList.toggle('focus-mode');
+      document.querySelectorAll('.focus-label').forEach(el => (el.textContent = active ? 'Übersicht' : 'Fokus'));
+    }
+    document.querySelectorAll('.btn-focus-trigger').forEach(b => b.addEventListener('click', () => toggleFocus()));
+
+    const btnLight = document.getElementById('btn-theme-light');
+    const btnSlate = document.getElementById('btn-theme-slate');
+    function setTheme(isSlate) {
+      document.body.classList.toggle('theme-slate', isSlate);
+      if (isSlate) {
+        btnSlate.style.background = 'var(--bg-tile)';
+        btnSlate.style.color = 'var(--ink-primary)';
+        btnLight.style.background = 'transparent';
+        btnLight.style.color = 'var(--ink-secondary)';
+      } else {
+        btnLight.style.background = 'var(--bg-tile)';
+        btnLight.style.color = 'var(--ink-primary)';
+        btnSlate.style.background = 'transparent';
+        btnSlate.style.color = 'var(--ink-secondary)';
+      }
+    }
+    btnLight.addEventListener('click', () => setTheme(false));
+    btnSlate.addEventListener('click', () => setTheme(true));
+
+    document.querySelectorAll('.nav-link').forEach(link => {
+      link.addEventListener('click', () => {
+        document.querySelectorAll('.nav-link').forEach(l => {
+          l.classList.remove('ui-control', 'font-medium');
+          l.style.color = 'var(--ink-secondary)';
+        });
+        link.classList.add('ui-control', 'font-medium');
+        link.style.color = 'var(--ink-primary)';
+      });
+    });
+
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      showToast('Einstellungen & FSRS-6 Optimizer folgen');
+    });
+
+    // Modal
+    const modal = document.getElementById('add-modal');
+    const openModal = () => {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('in-word').focus();
+    };
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    document.getElementById('btn-open-modal').addEventListener('click', openModal);
+    document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+    document.getElementById('btn-cancel-modal').addEventListener('click', closeModal);
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+
+    document.getElementById('add-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const word = document.getElementById('in-word').value.trim();
+      const lang = document.getElementById('in-lang').value;
+      const meaning = document.getElementById('in-meaning').value.trim();
+      const syn = document.getElementById('in-syn').value.trim() || '—';
+      const example = document.getElementById('in-example').value.trim() || `„${word}“ — eigener Eintrag.`;
+
+      vocabDeck.unshift({
+        lang,
+        speechLang: lang === 'FR' ? 'fr-FR' : 'en-US',
+        word,
+        translation: meaning,
+        synLang: lang === 'FR' ? 'EN' : 'FR',
+        synText: syn,
+        example,
+        interval: 'Neu'
+      });
+
+      loopTotal++;
+      dueCount++;
+      document.getElementById('nav-due-count').textContent = dueCount;
+      vocabIdx = 0;
+      if (currentWorld !== 'vokabeln') switchWorld('vokabeln');
+      loadVocabCard(0);
+
+      e.target.reset();
+      closeModal();
+      showToast(`„${word}“ zum Loop hinzugefügt`);
+    });
+
+    // Tastenkürzel: Space, 1–4, F, G, Escape
+    document.addEventListener('keydown', e => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (currentWorld === 'vokabeln') revealVocab();
+        else if (grammarSubMode === 'signal') revealSignal();
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFocus();
+      } else if (e.key.toLowerCase() === 'g') {
+        switchWorld(currentWorld === 'vokabeln' ? 'grammatik' : 'vokabeln');
+      } else if (['1', '2', '3', '4'].includes(e.key)) {
+        if (currentWorld === 'vokabeln' && vocabRevealed) rateVocab();
+        else if (currentWorld === 'grammatik' && grammarSubMode === 'signal' && signalRevealed) rateSignal();
+      } else if (e.key === 'Escape') {
+        closeModal();
+        toggleFocus(true);
+      }
+    });
+
+    // Initialisierung
+    window.onload = () => {
+      renderPodcast();
+      loadVocabCard(0);
+      loadSignalCard(0);
+    };
+  </script>
+</body>
+</html>

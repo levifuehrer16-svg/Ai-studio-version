@@ -29,14 +29,21 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.text.InputType;
 import android.util.Base64;
 import android.util.Log;
+import android.view.HapticFeedbackConstants;
 import android.view.PixelCopy;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -107,6 +114,36 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingWebPermissionRequest = null;
     private ValueCallback<Uri[]> pendingFileChooserCallback = null;
 
+    /**
+     * WebView-Unterklasse, die native Android- & Samsung-Tastaturfunktionen (inkl. Galaxy AI
+     * Schreibassistent, Rechtschreibprüfung, Autokorrektur & Zwischenablage) für alle regulären
+     * Textfelder freihält und nur Passwortfelder davon ausnimmt.
+     */
+    private static class KeyboardFriendlyWebView extends WebView {
+        KeyboardFriendlyWebView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+            InputConnection ic = super.onCreateInputConnection(outAttrs);
+            if (outAttrs != null) {
+                int variation = outAttrs.inputType & InputType.TYPE_MASK_VARIATION;
+                boolean isPassword =
+                        variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+                if (!isPassword && (outAttrs.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+                    outAttrs.inputType &= ~InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                    outAttrs.inputType |= InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+                    outAttrs.imeOptions &= ~EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+                    outAttrs.imeOptions &= ~EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                }
+            }
+            return ic;
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @SuppressWarnings("deprecation")
     @Override
@@ -168,8 +205,12 @@ public class MainActivity extends Activity {
         } else {
             root.setFitsSystemWindows(true);
         }
-        webView = new WebView(this);
+        webView = new KeyboardFriendlyWebView(this);
         webView.setBackgroundColor(Color.parseColor("#0A0F1E"));
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.setLongClickable(true);
+        webView.setHapticFeedbackEnabled(true);
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -200,6 +241,7 @@ public class MainActivity extends Activity {
         quickShareManager = new QuickShareManager();
         webView.addJavascriptInterface(new AndroidQuickShareBridge(), "AndroidQuickShare");
         webView.addJavascriptInterface(new AndroidBillingBridge(), "AndroidBilling");
+        webView.addJavascriptInterface(new AndroidHapticsBridge(), "AndroidHaptics");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -727,6 +769,17 @@ public class MainActivity extends Activity {
      */
     public class AndroidWidgetBridge {
         @JavascriptInterface
+        public void updateWidgetPayload(String payloadJson) {
+            try {
+                if (payloadJson != null && !payloadJson.trim().isEmpty()) {
+                    WidgetTheme.savePayload(MainActivity.this, payloadJson);
+                    WidgetTheme.updateAllWidgets(MainActivity.this);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
         public void updateWidget(String word, String translation, String progressText, String wordsJson) {
             try {
                 SharedPreferences prefs = getSharedPreferences(VocabelnWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
@@ -737,8 +790,7 @@ public class MainActivity extends Activity {
                         .putString(VocabelnWidgetProvider.KEY_WORDS_JSON, wordsJson != null ? wordsJson : "[]")
                         .putInt(VocabelnWidgetProvider.KEY_WORD_INDEX, 0)
                         .apply();
-                VocabelnWidgetProvider.updateAllWidgets(MainActivity.this);
-                StreakWidgetProvider.updateAllWidgets(MainActivity.this);
+                WidgetTheme.updateAllWidgets(MainActivity.this);
             } catch (Exception ignored) {
             }
         }
@@ -801,8 +853,7 @@ public class MainActivity extends Activity {
                 } else {
                     ed.apply();
                 }
-                VocabelnWidgetProvider.updateAllWidgets(MainActivity.this);
-                StreakWidgetProvider.updateAllWidgets(MainActivity.this);
+                WidgetTheme.updateAllWidgets(MainActivity.this);
             } catch (Exception e) {
                 Log.w("VocabelnIcon", "updateWidgetAppearanceSplit failed", e);
             }
@@ -2269,6 +2320,56 @@ public class MainActivity extends Activity {
                     }
                 });
             });
+        }
+    }
+
+    public final class AndroidHapticsBridge {
+        @JavascriptInterface
+        public boolean vibrate(String kind, String level) {
+            final String safeKind = kind == null ? "tap" : kind;
+            final String safeLevel = level == null ? "soft" : level;
+            if ("off".equals(safeLevel)) return false;
+
+            runOnUiThread(() -> {
+                try {
+                    Vibrator vibrator = null;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                        if (vm != null) vibrator = vm.getDefaultVibrator();
+                    } else {
+                        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                    }
+
+                    boolean strong = "strong".equals(safeLevel);
+                    if (vibrator != null && vibrator.hasVibrator()) {
+                        if ("success".equals(safeKind)) {
+                            long[] timings = strong ? new long[]{0, 18, 32, 26} : new long[]{0, 10, 26, 14};
+                            int[] amps = strong ? new int[]{0, 185, 0, 220} : new int[]{0, 95, 0, 125};
+                            vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1));
+                            return;
+                        }
+                        if ("warning".equals(safeKind)) {
+                            long[] timings = strong ? new long[]{0, 28, 36, 28} : new long[]{0, 18, 32, 18};
+                            int[] amps = strong ? new int[]{0, 210, 0, 210} : new int[]{0, 120, 0, 120};
+                            vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1));
+                            return;
+                        }
+                        long dur = "select".equals(safeKind) ? (strong ? 20L : 11L) : (strong ? 14L : 8L);
+                        int amp = strong ? 180 : 90;
+                        vibrator.vibrate(VibrationEffect.createOneShot(dur, amp));
+                        return;
+                    }
+
+                    if (webView != null) {
+                        int flag = "select".equals(safeKind)
+                                ? HapticFeedbackConstants.CLOCK_TICK
+                                : HapticFeedbackConstants.KEYBOARD_TAP;
+                        webView.performHapticFeedback(flag);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
         }
     }
 }

@@ -1,38 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/streak_widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:padding="3dp">
+    android:layout_height="match_parent">
 
-    <FrameLayout
-        android:id="@+id/streak_widget_root"
+    <!-- Basis-Schicht (Transparenz ausschließlich über setImageAlpha im Code!) -->
+    <ImageView
+        android:id="@+id/widget_bg_fill"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_glass_base" />
 
+    <!-- Einheitliche Glas-Lichtkante -->
+    <ImageView
+        android:id="@+id/widget_bg_highlight"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_glass_highlight" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="8dp">
+
+        <!-- Flammen-Status oben rechts (Bernstein = aktiv, Schwarz = aus, oder getauscht) -->
         <ImageView
-            android:id="@+id/streak_widget_bg_image"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:id="@+id/small_widget_flame_icon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
             android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:src="@drawable/widget_streak_bg_secured" />
+            android:src="@drawable/ic_streak_flame" />
 
-        <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:padding="6dp">
-
-            <!-- Fester Flammen-Status (Bernstein = aktiv, Schwarz = aus) oben rechts -->
-            <ImageView
-                android:id="@+id/small_widget_flame_icon"
-                android:layout_width="14dp"
-                android:layout_height="14dp"
-                android:layout_alignParentTop="true"
-                android:layout_alignParentEnd="true"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_streak_flame" />
-
-        <!-- Zentrierte Streak-Zahl (Serif) + Untertitel / Monospace-Countdown -->
+        <!-- Zentrierte Streak-Zahl (Serif) + Untertitel / Abend-Countdown -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -49,33 +54,33 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="0"
-                android:textColor="#F7F5F0"
-                android:textSize="48sp" />
+                android:textColor="#F5F2EB"
+                android:textSize="44sp" />
 
             <TextView
                 android:id="@+id/streak_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:fontFamily="sans-serif"
                 android:gravity="center"
                 android:letterSpacing="0.16"
                 android:maxLines="1"
                 android:text="TAGE"
-                android:textColor="#C4C7CE"
-                android:textSize="11sp"
+                android:textColor="#A6AFBE"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/streak_countdown"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="2h 15m"
-                android:textColor="#FFE6C4"
-                android:textSize="12sp"
+                android:textColor="#D97706"
+                android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
@@ -91,10 +96,5 @@
             android:progress="225"
             android:progressDrawable="@drawable/widget_streak_progress"
             android:visibility="gone" />
-
-        </RelativeLayout>
-
-    </FrameLayout>
-
+    </RelativeLayout>
 </FrameLayout>
-

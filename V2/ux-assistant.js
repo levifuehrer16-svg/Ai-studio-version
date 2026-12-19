@@ -22,10 +22,37 @@ import {
   GEMINI_LIVE_VOICES,
 } from './gemini-client.js';
 import { getSelectedVoiceId } from './audio-engine.js';
+import { parseAssistantPodcastTools } from './podcast-studio.js';
 
 export const APP_VERSION = 'v2.4.0';
 export const UX_CHAT_LAYOUT_KEY = 'vocabeln_ux_chat_layout_v1';
+export const KURS_CHAT_WIDTH_KEY = 'index_os_kurschat_width_v1';
 const AUTO_MIGRATION_KEY = 'vocabeln_pending_update_migration_v1';
+
+/**
+ * Berechnet strikte lesbare Breiten-Grenzen für den Kurs-Chat Side-Drawer:
+ * Desktop/Tablet (>=640px): 330px bis 680px (max. 85vw)
+ * Mobil (<640px): max. 92vw (ohne horizontales Aufziehen)
+ */
+export function getKursChatWidthBounds(viewportW = 1280) {
+  const vw = Math.max(320, Number(viewportW) || 1280);
+  const isMobile = vw < 640;
+  if (isMobile) {
+    const mobileW = Math.round(Math.min(420, vw * 0.92));
+    return { minWidth: mobileW, maxWidth: mobileW, isMobile: true };
+  }
+  const minWidth = 330;
+  const maxWidth = Math.max(minWidth, Math.round(Math.min(680, vw * 0.85)));
+  return { minWidth, maxWidth, isMobile: false };
+}
+
+export function clampKursChatWidth(width, viewportW = 1280) {
+  const { minWidth, maxWidth } = getKursChatWidthBounds(viewportW);
+  const raw = Number(width);
+  const fallback = Math.round(Math.min(410, viewportW * 0.9));
+  const target = Number.isFinite(raw) ? raw : fallback;
+  return Math.round(Math.max(minWidth, Math.min(maxWidth, target)));
+}
 
 /**
  * Berechnet Position und Einrast-Kante (left / right / bottom / float) für den 3-Klick-Chat.
@@ -365,21 +392,27 @@ export function createUxAssistantController({
   applyFullSnapshot,
   saveLearningState,
   getLearningVocabContext,
+  podcastTools,
   showToast,
 }) {
   let activeContext = {
     type: 'general',
-    title: `Vocabeln ${APP_VERSION}`,
+    title: `Index OS ${APP_VERSION}`,
     summary: 'Aktuelle Lernsession (Englisch & Französisch)',
   };
+  let activeVocab = null; // { id, word, translation, ipa, pos, example, exampleDe, mnemonic, synonyms, language }
   let lastFocusedInput = null;
   let recognition = null;
   let isDictating = false;
   let chatHistory = [];
   let chatOpen = false;
-  let contextPanelOpen = false;
-  let pendingScreenshot = null; // { dataUrl, visibleText, capturedAt }
+  let plusMenuOpen = false;
+  let pendingScreenshot = null; // { dataUrl, visibleText, capturedAt, sourceLabel? }
   let isSending = false;
+  let memoryWidth = null;
+  let savedWidth = 410;
+  let drawerMounted = false;
+  let domRefs = null;
 
   // Gemini Live API WebSocket state
   let liveWs = null;
@@ -448,29 +481,56 @@ export function createUxAssistantController({
   function buildCombinedContextBlock(visibleText = '') {
     const customCtx = loadCustomContext();
     const vocabLines = getActiveVocabLines();
+    const leechSummary =
+      typeof podcastTools?.getLeechSummary === 'function' ? podcastTools.getLeechSummary() : { count: 0, words: [] };
     const parts = [
-      `Du bist ein präziser, freundlicher Sprach-Coach in Vocabeln ${APP_VERSION} (privates Selbststudium).`,
-      `Aktueller App-Kontext des Nutzers:\n- Bereich: ${activeContext.title}\n- Kontextnotiz: ${activeContext.summary}`,
+      `Du bist der ruhige, präzise Sprach-Coach im Kurs-Chat von Index OS ${APP_VERSION} (privates Selbststudium).`,
+      `Aktueller App-Kontext:\n- Bereich: ${activeContext.title}\n- Kontextnotiz: ${activeContext.summary}`,
     ];
+    if (activeVocab?.word) {
+      parts.push(
+        `Aktuell fokussiertes Wort:\n- Wort: ${activeVocab.word}${activeVocab.ipa ? ` (${activeVocab.ipa})` : ''}${
+          activeVocab.pos ? ` [${activeVocab.pos}]` : ''
+        }\n- Bedeutung: ${activeVocab.translation || '—'}${
+          activeVocab.example ? `\n- Beispiel: ${activeVocab.example}` : ''
+        }${activeVocab.mnemonic ? `\n- Merkhilfe: ${activeVocab.mnemonic}` : ''}${
+          activeVocab.synonyms?.length ? `\n- Synonyme: ${activeVocab.synonyms.join(', ')}` : ''
+        }`
+      );
+    }
     if (customCtx) {
-      parts.push(`Eigenes Kontextfenster des Nutzers:\n${customCtx}`);
+      parts.push(`Eigenes Kontextfenster des Nutzers (aus Einstellungen):\n${customCtx}`);
     }
     if (vocabLines.length > 0) {
       parts.push(`Gerade zu lernende Vokabeln des Nutzers:\n${vocabLines.join('\n')}`);
     }
+    if (leechSummary.count > 0) {
+      const leechList = leechSummary.words
+        .slice(0, 10)
+        .map((w) => `${w.word} (${w.translation}, ${w.lapses}× Fehlversuche)`)
+        .join('; ');
+      parts.push(`Erkannte Blutegel / Sorgenkinder (${leechSummary.count} aktiv): ${leechList}`);
+    }
     if (visibleText) {
       parts.push(`Sichtbarer Bildschirminhalt: ${visibleText}`);
     }
-    parts.push('Antworte klar, hilfreich und kompakt auf Deutsch (bei Aussprache-/Übungsfragen mit Beispielen).');
+    parts.push(
+      `Werkzeuge (Podcast-Studio):\nWenn der Nutzer einen Podcast bauen, umbauen, anpassen oder Blutegel/Sorgenkinder einmischen möchte, hänge am Ende deiner Antwort genau eine strukturierte Werkzeug-Direktive an:\n[[PODCAST_TOOL:{"action":"prepare_prompt","title":"Kurzer Titel","style":"calm_coach|leech_drill|story_context|abitur_debate","includeLeeches":true,"leechRatio":0.5,"focusNote":"Konkreter Fokus","autoGenerate":false}]]\nNutze "autoGenerate":false für Stufe 1 (erst Prompt im Studio zum Prüfen öffnen) oder "autoGenerate":true nur wenn der Nutzer explizit sofortiges Bauen verlangt.`
+    );
+    parts.push('Antworte klar, ruhig, strukturiert und kompakt auf Deutsch (bei Beispielsätzen mit kurzer Übersetzung).');
     return parts.join('\n\n');
   }
 
   async function captureCurrentScreenScreenshot() {
     const drawer = typeof document !== 'undefined' ? document.getElementById('ux-ai-chat-drawer') : null;
-    const wasVisible = drawer && !drawer.classList.contains('hidden');
-    if (wasVisible) {
-      drawer.classList.add('hidden');
-      await new Promise((r) => setTimeout(r, 60));
+    const backdrop = typeof document !== 'undefined' ? document.getElementById('ux-chat-backdrop') : null;
+    const wasOpen = Boolean(drawer && drawer.classList.contains('is-open'));
+    if (wasOpen) {
+      drawer.classList.add('no-transition');
+      drawer.classList.remove('is-open');
+      backdrop?.classList.add('no-transition');
+      backdrop?.classList.remove('is-open');
+      await new Promise((r) => setTimeout(r, 70));
     }
 
     let dataUrl = '';
@@ -490,31 +550,33 @@ export function createUxAssistantController({
       dataUrl = captureDomViewportToDataUrl(visibleText);
     }
 
-    if (wasVisible && chatOpen && drawer) {
-      drawer.classList.remove('hidden');
+    if (wasOpen && chatOpen && drawer) {
+      drawer.classList.add('is-open');
+      backdrop?.classList.add('is-open');
+      requestAnimationFrame(() => {
+        drawer.classList.remove('no-transition');
+        backdrop?.classList.remove('no-transition');
+      });
     }
 
     return {
       dataUrl,
       visibleText,
       capturedAt: Date.now(),
+      sourceLabel: 'Bildschirmaufnahme',
     };
   }
 
   function openChatTextOnly() {
-    chatOpen = true;
-    renderChatDrawer();
-    const inp = document.getElementById('ux-chat-input');
-    inp?.focus();
+    openDrawer({ focusInput: true });
   }
 
   async function openChatWithAutoScreenshot() {
-    showToast?.('Screenshot wird aufgenommen…');
+    plusMenuOpen = false;
+    showToast?.('Bildschirmaufnahme wird erstellt…');
     pendingScreenshot = await captureCurrentScreenScreenshot();
-    chatOpen = true;
+    openDrawer({ focusInput: true });
     renderChatDrawer();
-    const inp = document.getElementById('ux-chat-input');
-    inp?.focus();
   }
 
   const tripleTapDetector = createTripleTapDetector({
@@ -577,12 +639,109 @@ export function createUxAssistantController({
     );
   }
 
+  function syncContextHeaderDom() {
+    const badge = document.getElementById('ux-chat-context-badge');
+    const input = document.getElementById('ux-chat-input');
+    const label = activeVocab?.word || activeContext.title || 'Index OS';
+    if (badge) badge.textContent = label;
+    if (input) {
+      const isLiveActive = liveStatus === 'connecting' || liveStatus === 'listening' || liveStatus === 'speaking';
+      input.placeholder = isLiveActive
+        ? 'Nachricht an Live-Sprache …'
+        : activeVocab?.word
+          ? `Frage zu „${activeVocab.word}“ stellen …`
+          : 'Frage zu Vokabeln, Grammatik oder Podcast …';
+    }
+  }
+
   function setActiveLearningContext(ctx) {
     if (ctx && typeof ctx === 'object') {
       activeContext = { ...activeContext, ...ctx };
-      const ctxBadge = document.getElementById('ux-chat-context-badge');
-      if (ctxBadge) ctxBadge.textContent = `Kontext: ${activeContext.title}`;
+      syncContextHeaderDom();
     }
+  }
+
+  function setActiveVocab(vocabItem) {
+    if (!vocabItem || !vocabItem.word) {
+      activeVocab = null;
+    } else {
+      activeVocab = {
+        id: vocabItem.id || '',
+        word: String(vocabItem.word).trim(),
+        translation: String(vocabItem.translation || '').trim(),
+        ipa: String(vocabItem.ipa || vocabItem.phonetic || vocabItem.reading || '').trim(),
+        pos: String(vocabItem.pos || '').trim(),
+        example: String(vocabItem.example || '').trim(),
+        exampleDe: String(vocabItem.exampleDe || '').trim(),
+        mnemonic: String(vocabItem.mnemonic || '').trim(),
+        synonyms: Array.isArray(vocabItem.synonyms) ? vocabItem.synonyms.filter(Boolean) : [],
+        language: vocabItem.language || 'en',
+      };
+    }
+    syncContextHeaderDom();
+  }
+
+  function buildOfflineVocabOrToolReply(query) {
+    const q = String(query || '').toLowerCase();
+    // Lokales Podcast-Werkzeug auch ohne KI-Key auslösen
+    if (/(podcast|blutegel|sorgenkind)/.test(q) && /(bau|erstell|misch|um bau|anpass|studio|prompt)/.test(q)) {
+      const wantsLeeches = /blutegel|sorgenkind|schwer|problem/.test(q);
+      const wantsStory = /geschichte|story|dialog/.test(q);
+      const wantsDebate = /abitur|debatte|essay/.test(q);
+      const tool = {
+        action: 'prepare_prompt',
+        title: wantsLeeches ? 'Blutegel-Fokus Podcast' : 'Eigener Vokabel-Podcast',
+        style: wantsLeeches ? 'leech_drill' : wantsStory ? 'story_context' : wantsDebate ? 'abitur_debate' : 'calm_coach',
+        includeLeeches: wantsLeeches || true,
+        leechRatio: wantsLeeches ? 0.6 : 0.35,
+        focusNote: query,
+        autoGenerate: false,
+      };
+      return {
+        text: 'Ich habe dir Stufe 1 im Podcast-Studio vorbereitet (inklusive Blutegel-Erkennung). Du kannst den Regie-Prompt dort erst frei anpassen und danach in Stufe 2 bauen lassen.',
+        quote: null,
+        tool,
+      };
+    }
+
+    if (activeVocab?.word) {
+      const w = activeVocab;
+      if (q.includes('beispiel') || q.includes('satz')) {
+        return {
+          text: w.example
+            ? `Beispielsatz für „${w.word}“ (${w.translation || '—'}):`
+            : `Für „${w.word}“ (${w.translation || '—'}) ist lokal noch kein Beispielsatz hinterlegt — mit aktiver KI generiere ich dir sofort passende Sätze.`,
+          quote: w.example ? `${w.example}${w.exampleDe ? ` — ${w.exampleDe}` : ''}` : null,
+          tool: null,
+        };
+      }
+      if (q.includes('eselsbrücke') || q.includes('merk')) {
+        return {
+          text: w.mnemonic
+            ? `Merkhilfe für „${w.word}“: ${w.mnemonic}`
+            : `„${w.word}“ bedeutet „${w.translation || '—'}“. Verbinde den Klang von „${w.word}“ mit einem klaren Alltagsbild zur Bedeutung.`,
+          quote: null,
+          tool: null,
+        };
+      }
+      if (q.includes('unterschied') || q.includes('synonym')) {
+        return {
+          text: w.synonyms?.length
+            ? `Nahe Begriffe zu „${w.word}“ (${w.translation || '—'}): ${w.synonyms.join(', ')}. Achte im Satzkontext auf Register und Präposition.`
+            : `„${w.word}“${w.pos ? ` (${w.pos})` : ''} steht für „${w.translation || '—'}“.`,
+          quote: w.example || null,
+          tool: null,
+        };
+      }
+      return {
+        text: `„${w.word}“${w.ipa ? ` (${w.ipa}` : ''}${w.pos ? `${w.ipa ? ', ' : ' ('}${w.pos})` : w.ipa ? ')' : ''} bedeutet „${w.translation || '—'}“.${
+          w.mnemonic ? ` Merkhilfe: ${w.mnemonic}` : ''
+        }`,
+        quote: w.example ? `${w.example}${w.exampleDe ? ` — ${w.exampleDe}` : ''}` : null,
+        tool: null,
+      };
+    }
+    return null;
   }
 
   function insertTextIntoActiveInput(text) {
@@ -817,18 +976,46 @@ export function createUxAssistantController({
       reply = '';
     }
 
+    let parsedTools = [];
+    let quoteText = '';
+
+    if (reply) {
+      const extracted = parseAssistantPodcastTools(reply);
+      reply = extracted.cleanText || reply;
+      parsedTools = extracted.tools || [];
+    }
+
     if (!reply) {
-      const hasKey = Boolean(hasGeminiAccess(settings) || settings.openaiApiKey?.trim() || settings.anthropicApiKey?.trim());
-      reply = hasKey
-        ? `Kontext erkannt (${activeContext.title}): Keine KI-Antwort erhalten${lastError ? ` (${lastError})` : ''} — bitte Key in Einstellungen prüfen oder kurz erneut versuchen.`
-        : `Kontext erfasst (${activeContext.title}):\n${(visibleText || activeContext.summary).slice(
-            0,
-            240
-          )}\n\nTipp: Hinterlege deinen Gemini-, OpenAI- oder Claude-Key in Einstellungen für direkte Antworten.`;
+      const offline = buildOfflineVocabOrToolReply(clean);
+      if (offline) {
+        reply = offline.text;
+        quoteText = offline.quote || '';
+        if (offline.tool) parsedTools = [offline.tool];
+      } else {
+        const hasKey = Boolean(hasGeminiAccess(settings) || settings.openaiApiKey?.trim() || settings.anthropicApiKey?.trim());
+        reply = hasKey
+          ? `Kontext erkannt (${activeVocab?.word || activeContext.title}): Keine KI-Antwort erhalten${lastError ? ` (${lastError})` : ''} — bitte kurz erneut versuchen.`
+          : `Kontext erfasst (${activeVocab?.word || activeContext.title}). Hinterlege für freie KI-Antworten einen Schlüssel in den Einstellungen.`;
+      }
+    }
+
+    // Podcast-Werkzeug direkt in Stufe 1 vorbereiten (oder in Stufe 2 bauen, wenn explizit gewünscht)
+    let activeTool = parsedTools[0] || null;
+    if (activeTool && typeof podcastTools?.buildFromTool === 'function') {
+      try {
+        await podcastTools.buildFromTool(activeTool);
+      } catch {
+        // Fallback: User kann über den Aktions-Button im Chat erneut starten
+      }
     }
 
     isSending = false;
-    chatHistory.push({ role: 'assistant', text: reply });
+    chatHistory.push({
+      role: 'assistant',
+      text: reply,
+      quote: quoteText || '',
+      podcastTool: activeTool,
+    });
     renderChatDrawer();
   }
 
@@ -1509,468 +1696,785 @@ export function createUxAssistantController({
     openGeminiLiveWebSocketAttempt(apiKey);
   }
 
-  function loadChatLayout() {
+  // ==================== KURS-CHAT SIDE-DRAWER (1:1 PROTOTYP-GESTEN + PAPER/E-INK) ====================
+  function readSavedWidth() {
+    try {
+      const raw = window.localStorage.getItem(KURS_CHAT_WIDTH_KEY);
+      const parsed = raw ? parseInt(raw, 10) : NaN;
+      if (Number.isFinite(parsed)) {
+        memoryWidth = parsed;
+        return parsed;
+      }
+    } catch {
+      // Fallback in restriktiven iFrames / WebViews
+    }
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const defaultDock = vw < 720 ? 'bottom' : 'right';
-    const fallback =
-      defaultDock === 'bottom'
-        ? computeChatSnapLayout({ x: 12, y: vh, width: vw - 24, height: Math.round(vh * 0.78), viewportW: vw, viewportH: vh })
-        : computeChatSnapLayout({ x: vw, y: 12, width: 440, height: vh - 24, viewportW: vw, viewportH: vh });
+    return memoryWidth !== null ? memoryWidth : Math.round(Math.min(410, vw * 0.9));
+  }
+
+  function writeSavedWidth(width) {
+    memoryWidth = Math.round(width);
     try {
-      const raw = localStorage.getItem(UX_CHAT_LAYOUT_KEY);
-      if (!raw) return fallback;
-      const saved = JSON.parse(raw);
-      if (!saved || typeof saved !== 'object') return fallback;
-      if (saved.dock === 'left') {
-        return computeChatSnapLayout({ x: 0, y: 12, width: saved.width || 440, height: vh - 24, viewportW: vw, viewportH: vh });
-      }
-      if (saved.dock === 'right') {
-        return computeChatSnapLayout({ x: vw, y: 12, width: saved.width || 440, height: vh - 24, viewportW: vw, viewportH: vh });
-      }
-      if (saved.dock === 'bottom') {
-        return computeChatSnapLayout({ x: saved.x || 12, y: vh, width: saved.width || 620, height: saved.height || Math.round(vh * 0.56), viewportW: vw, viewportH: vh });
-      }
-      return computeChatSnapLayout({
-        x: Number(saved.x) || fallback.x,
-        y: Number(saved.y) || fallback.y,
-        width: Number(saved.width) || 460,
-        height: Number(saved.height) || Math.round(vh * 0.72),
-        viewportW: vw,
-        viewportH: vh,
-        snapMargin: -1,
-      });
+      window.localStorage.setItem(KURS_CHAT_WIDTH_KEY, String(memoryWidth));
     } catch {
-      return fallback;
+      // Fallback in restriktiven iFrames / WebViews
     }
   }
 
-  function saveChatLayout(layout) {
-    try {
-      localStorage.setItem(UX_CHAT_LAYOUT_KEY, JSON.stringify(layout));
-    } catch {
-      // ignore
+  function applyDrawerWidth(w) {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const clamped = clampKursChatWidth(w, vw);
+    if (domRefs?.drawer) {
+      domRefs.drawer.style.width = `${clamped}px`;
+    }
+    return clamped;
+  }
+
+  function closePlusMenu() {
+    plusMenuOpen = false;
+    if (domRefs?.plusPopover) {
+      domRefs.plusPopover.classList.remove('is-open');
+      domRefs.plusPopover.setAttribute('aria-hidden', 'true');
+    }
+    if (domRefs?.plusBtn) {
+      domRefs.plusBtn.setAttribute('aria-expanded', 'false');
     }
   }
 
-  let chatLayout = null;
-  let snapGuideEl = null;
-
-  function applyDrawerLayout(drawer, layout) {
-    if (!drawer || !layout) return;
-    drawer.dataset.dock = layout.dock || 'right';
-    drawer.style.left = `${Math.round(layout.x)}px`;
-    drawer.style.top = `${Math.round(layout.y)}px`;
-    drawer.style.right = 'auto';
-    drawer.style.bottom = 'auto';
-    drawer.style.width = `${Math.round(layout.width)}px`;
-    drawer.style.height = `${Math.round(layout.height)}px`;
+  function togglePlusMenu() {
+    plusMenuOpen = !plusMenuOpen;
+    if (domRefs?.plusPopover) {
+      domRefs.plusPopover.classList.toggle('is-open', plusMenuOpen);
+      domRefs.plusPopover.setAttribute('aria-hidden', plusMenuOpen ? 'false' : 'true');
+    }
+    if (domRefs?.plusBtn) {
+      domRefs.plusBtn.setAttribute('aria-expanded', plusMenuOpen ? 'true' : 'false');
+    }
   }
 
-  function showSnapGuide(snapped) {
-    if (!snapped || snapped.dock === 'float') {
-      if (snapGuideEl) {
-        snapGuideEl.remove();
-        snapGuideEl = null;
-      }
+  function openDrawer({ focusInput = false } = {}) {
+    window.__closeMobileSidebar?.();
+    ensureKursChatMounted();
+    chatOpen = true;
+    applyDrawerWidth(savedWidth);
+    const { drawer, backdrop, rightEdgeZone, input } = domRefs;
+    drawer.classList.remove('no-transition', 'hidden');
+    backdrop.classList.remove('no-transition');
+    drawer.style.transform = '';
+    backdrop.style.opacity = '';
+    drawer.classList.add('is-open');
+    drawer.setAttribute('aria-hidden', 'false');
+    backdrop.classList.add('is-open');
+    backdrop.setAttribute('aria-hidden', 'false');
+    rightEdgeZone.classList.add('is-disabled');
+    document.body.classList.add('ux-chat-open');
+    renderChatDrawer();
+    if (focusInput && input) {
+      setTimeout(() => input.focus(), 180);
+    }
+  }
+
+  function closeDrawer() {
+    document.body.classList.remove('ux-chat-open');
+    if (!drawerMounted || !domRefs) {
+      chatOpen = false;
       return;
     }
-    if (!snapGuideEl) {
-      snapGuideEl = document.createElement('div');
-      snapGuideEl.id = 'ux-chat-snap-guide';
-      snapGuideEl.className = 'ux-chat-snap-guide';
-      document.body.appendChild(snapGuideEl);
-    }
-    snapGuideEl.style.left = `${Math.round(snapped.x)}px`;
-    snapGuideEl.style.top = `${Math.round(snapped.y)}px`;
-    snapGuideEl.style.width = `${Math.round(snapped.width)}px`;
-    snapGuideEl.style.height = `${Math.round(snapped.height)}px`;
+    stopGeminiLiveSession({ silent: true });
+    closePlusMenu();
+    chatOpen = false;
+    const { drawer, backdrop, rightEdgeZone } = domRefs;
+    drawer.classList.remove('no-transition');
+    backdrop.classList.remove('no-transition');
+    drawer.style.transform = '';
+    backdrop.style.opacity = '';
+    drawer.classList.remove('is-open');
+    drawer.setAttribute('aria-hidden', 'true');
+    backdrop.classList.remove('is-open');
+    backdrop.setAttribute('aria-hidden', 'true');
+    rightEdgeZone.classList.remove('is-disabled');
   }
 
-  function hideSnapGuide() {
-    if (snapGuideEl) {
-      snapGuideEl.remove();
-      snapGuideEl = null;
+  if (typeof window !== 'undefined') {
+    window.__closeKursChatDrawer = closeDrawer;
+  }
+
+  function toggleChatDrawer() {
+    if (chatOpen) closeDrawer();
+    else openDrawer({ focusInput: true });
+  }
+
+  function openWithPrompt(promptText, vocabItem = null) {
+    if (vocabItem) setActiveVocab(vocabItem);
+    openDrawer({ focusInput: false });
+    if (promptText && String(promptText).trim()) {
+      void askContextualAi(String(promptText).trim());
     }
   }
 
-  function setChatDock(targetDock) {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const curW = chatLayout?.width || 440;
-    const curH = chatLayout?.height || Math.round(vh * 0.74);
-    if (targetDock === 'left') {
-      chatLayout = computeChatSnapLayout({ x: 0, y: 12, width: curW, height: vh - 24, viewportW: vw, viewportH: vh });
-    } else if (targetDock === 'right') {
-      chatLayout = computeChatSnapLayout({ x: vw, y: 12, width: curW, height: vh - 24, viewportW: vw, viewportH: vh });
-    } else if (targetDock === 'bottom') {
-      chatLayout = computeChatSnapLayout({ x: Math.round((vw - Math.min(720, vw - 24)) / 2), y: vh, width: Math.min(720, vw - 24), height: Math.round(vh * 0.56), viewportW: vw, viewportH: vh });
-    } else {
-      const fw = Math.min(500, vw - 48);
-      const fh = Math.min(640, vh - 80);
-      chatLayout = {
-        dock: 'float',
-        x: Math.round((vw - fw) / 2),
-        y: Math.round((vh - fh) / 2),
-        width: fw,
-        height: fh,
+  function handlePhotoFileSelected(file) {
+    if (!file || !file.type?.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      pendingScreenshot = {
+        dataUrl,
+        visibleText: extractVisibleScreenText(),
+        capturedAt: Date.now(),
+        sourceLabel: file.name ? `Foto: ${file.name}` : 'Foto angehängt',
       };
-    }
-    saveChatLayout(chatLayout);
-    const drawer = document.getElementById('ux-ai-chat-drawer');
-    if (drawer) applyDrawerLayout(drawer, chatLayout);
+      closePlusMenu();
+      renderChatDrawer();
+      showToast?.('Foto zum Kurs-Chat hinzugefügt');
+    };
+    reader.readAsDataURL(file);
   }
 
-  function bindDrawerDragAndResize(drawer) {
-    const head = drawer.querySelector('.ux-chat-drag-zone');
-    if (head) {
-      head.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button, input, textarea, a')) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        e.preventDefault();
-        const rect = drawer.getBoundingClientRect();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const origX = rect.left;
-        const origY = rect.top;
-        const dragW = Math.min(rect.width, Math.max(340, window.innerWidth - 24));
-        const dragH =
-          window.innerWidth >= 720 && (chatLayout?.dock === 'left' || chatLayout?.dock === 'right')
-            ? Math.min(rect.height, Math.round(window.innerHeight * 0.78))
-            : rect.height;
-        let curX = origX;
-        let curY = origY;
-        let moved = false;
+  function ensureKursChatMounted() {
+    if (drawerMounted || typeof document === 'undefined') return;
+    drawerMounted = true;
+    savedWidth = readSavedWidth();
 
-        drawer.classList.add('is-dragging');
-        try {
-          head.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-
-        const onMove = (ev) => {
-          const dx = ev.clientX - startX;
-          const dy = ev.clientY - startY;
-          if (!moved && Math.hypot(dx, dy) < 6) return;
-          moved = true;
-          curX = origX + dx;
-          curY = origY + dy;
-          drawer.style.left = `${Math.round(curX)}px`;
-          drawer.style.top = `${Math.round(curY)}px`;
-          drawer.style.width = `${Math.round(dragW)}px`;
-          drawer.style.height = `${Math.round(dragH)}px`;
-          const preview = computeChatSnapLayout({
-            x: curX,
-            y: curY,
-            width: dragW,
-            height: dragH,
-            viewportW: window.innerWidth,
-            viewportH: window.innerHeight,
-          });
-          showSnapGuide(preview);
-        };
-
-        const onUp = () => {
-          head.removeEventListener('pointermove', onMove);
-          head.removeEventListener('pointerup', onUp);
-          head.removeEventListener('pointercancel', onUp);
-          drawer.classList.remove('is-dragging');
-          hideSnapGuide();
-          if (!moved) return;
-          chatLayout = computeChatSnapLayout({
-            x: curX,
-            y: curY,
-            width: dragW,
-            height: dragH,
-            viewportW: window.innerWidth,
-            viewportH: window.innerHeight,
-          });
-          saveChatLayout(chatLayout);
-          applyDrawerLayout(drawer, chatLayout);
-          drawer.querySelectorAll('.ux-dock-btn').forEach((b) => {
-            b.classList.toggle('is-active', b.dataset.uxDock === chatLayout.dock);
-          });
-        };
-
-        head.addEventListener('pointermove', onMove);
-        head.addEventListener('pointerup', onUp);
-        head.addEventListener('pointercancel', onUp);
-      });
+    // 1. Rechte 32px Zieh-Zone (fixierte 4 × 52px Linie — bewusst ohne großen Hover-Tooltip)
+    let rightEdgeZone = document.getElementById('ux-right-edge-zone');
+    if (!rightEdgeZone) {
+      rightEdgeZone = document.createElement('div');
+      rightEdgeZone.id = 'ux-right-edge-zone';
+      rightEdgeZone.className = 'ux-right-edge-zone';
+      rightEdgeZone.setAttribute('role', 'button');
+      rightEdgeZone.setAttribute('tabindex', '0');
+      rightEdgeZone.setAttribute('aria-label', 'Kurs-Chat öffnen');
+      rightEdgeZone.innerHTML = '<div class="ux-right-edge-line" aria-hidden="true"></div>';
+      document.body.appendChild(rightEdgeZone);
     }
 
-    const resizer = drawer.querySelector('.ux-chat-resize-handle');
-    if (resizer) {
-      resizer.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = drawer.getBoundingClientRect();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const startW = rect.width;
-        const startH = rect.height;
-        const dock = chatLayout?.dock || 'right';
-        drawer.classList.add('is-dragging');
-        try {
-          resizer.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-
-        const onMove = (ev) => {
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
-          const dx = ev.clientX - startX;
-          const dy = ev.clientY - startY;
-          let nextW = dock === 'right' ? startW - dx : startW + dx;
-          nextW = Math.max(340, Math.min(Math.min(680, vw - 24), nextW));
-          let nextH = dock === 'left' || dock === 'right' ? vh - 24 : Math.max(360, Math.min(vh - 24, startH + dy));
-          let nextX = dock === 'right' ? vw - nextW - 12 : chatLayout?.x ?? 12;
-          let nextY = dock === 'bottom' ? vh - nextH - 12 : chatLayout?.y ?? 12;
-          chatLayout = { dock, x: Math.round(nextX), y: Math.round(nextY), width: Math.round(nextW), height: Math.round(nextH) };
-          applyDrawerLayout(drawer, chatLayout);
-        };
-
-        const onUp = () => {
-          resizer.removeEventListener('pointermove', onMove);
-          resizer.removeEventListener('pointerup', onUp);
-          resizer.removeEventListener('pointercancel', onUp);
-          drawer.classList.remove('is-dragging');
-          if (chatLayout) saveChatLayout(chatLayout);
-        };
-
-        resizer.addEventListener('pointermove', onMove);
-        resizer.addEventListener('pointerup', onUp);
-        resizer.addEventListener('pointercancel', onUp);
-      });
+    // 2. Dezenter Backdrop
+    let backdrop = document.getElementById('ux-chat-backdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'ux-chat-backdrop';
+      backdrop.className = 'ux-chat-backdrop';
+      backdrop.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(backdrop);
     }
-  }
 
-  if (typeof window !== 'undefined' && !window.__uxChatResizeBound) {
-    window.__uxChatResizeBound = true;
-    window.addEventListener('resize', () => {
-      if (!chatOpen) return;
-      chatLayout = loadChatLayout();
-      const drawer = document.getElementById('ux-ai-chat-drawer');
-      if (drawer) applyDrawerLayout(drawer, chatLayout);
-    });
-  }
-
-  function renderChatDrawer() {
+    // 3. Kurs-Chat Side-Drawer Overlay
     let drawer = document.getElementById('ux-ai-chat-drawer');
     if (!drawer) {
-      drawer = document.createElement('div');
+      drawer = document.createElement('aside');
       drawer.id = 'ux-ai-chat-drawer';
-      drawer.className = 'ux-chat-drawer hidden';
+      drawer.className = 'ux-chat-drawer';
+      drawer.setAttribute('role', 'dialog');
+      drawer.setAttribute('aria-label', 'Kurs-Chat');
+      drawer.setAttribute('aria-hidden', 'true');
       document.body.appendChild(drawer);
     }
-    drawer.classList.toggle('hidden', !chatOpen);
-    if (!chatOpen) {
-      hideSnapGuide();
-      return;
-    }
-
-    if (!chatLayout) chatLayout = loadChatLayout();
-    applyDrawerLayout(drawer, chatLayout);
-
-    const customCtx = loadCustomContext();
-    const vocabLines = getActiveVocabLines();
-    const isLiveActive = liveStatus === 'connecting' || liveStatus === 'listening' || liveStatus === 'speaking';
-    const curDock = chatLayout?.dock || 'right';
 
     drawer.innerHTML = `
-      <div class="ux-chat-head ux-chat-drag-zone" title="Am Kopf ziehen und am Rand einrasten lassen">
-        <div class="ux-chat-head-left">
-          <span class="ux-chat-grip" aria-hidden="true">⋮⋮</span>
-          <div class="ux-chat-title-block">
-            <strong class="ux-chat-title">KI-Lernassistent</strong>
-            <div class="clean-word-meta" id="ux-chat-context-badge">${escapeHtml(activeContext.title)} · ${vocabLines.length} Vokabeln</div>
+      <div
+        id="ux-resize-edge"
+        class="ux-resize-edge"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Breite anpassen oder schließen"
+        title="Ziehen zum Skalieren oder Zuschieben"
+      >
+        <div class="ux-resize-line" aria-hidden="true"></div>
+      </div>
+      <div class="ux-drawer-inner">
+        <div class="ux-drawer-header">
+          <div class="ux-drawer-title-group">
+            <h2 class="ux-drawer-title">Kurs-Chat</h2>
+            <span id="ux-chat-context-badge" class="ux-context-badge"></span>
           </div>
+          <button type="button" class="ux-close-btn" id="ux-chat-close-btn" aria-label="Schließen">&times;</button>
         </div>
-        <div class="ux-chat-head-right">
-          <div class="ux-dock-group" role="group" aria-label="Fenster andocken">
-            <button type="button" class="ux-dock-btn ${curDock === 'left' ? 'is-active' : ''}" data-ux-dock="left" title="Links einrasten">Links</button>
-            <button type="button" class="ux-dock-btn ${curDock === 'bottom' ? 'is-active' : ''}" data-ux-dock="bottom" title="Unten einrasten">Unten</button>
-            <button type="button" class="ux-dock-btn ${curDock === 'right' ? 'is-active' : ''}" data-ux-dock="right" title="Rechts einrasten">Rechts</button>
+
+        <div id="ux-live-status-slot"></div>
+        <div id="ux-shot-slot"></div>
+
+        <div class="ux-chat-messages" id="ux-chat-messages"></div>
+
+        <div class="ux-drawer-footer">
+          <div class="ux-chips-row" id="ux-chips-row">
+            <button type="button" class="ux-quick-chip" data-chip="Beispielsatz">Beispielsatz</button>
+            <button type="button" class="ux-quick-chip" data-chip="Eselsbrücke">Eselsbrücke</button>
+            <button type="button" class="ux-quick-chip" data-chip="Unterschied">Unterschied</button>
+            <button type="button" class="ux-quick-chip" data-chip="Podcast">Podcast-Studio</button>
           </div>
-          <button type="button" class="glass-icon-btn" id="ux-chat-close-btn" aria-label="Chat schließen">✕</button>
+
+          <div class="ux-plus-popover" id="ux-plus-popover" role="menu" aria-hidden="true">
+            <button type="button" class="ux-plus-item" id="ux-chat-shot-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Bildschirmaufnahme</span>
+            </button>
+            <button type="button" class="ux-plus-item" id="ux-chat-photo-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Foto hinzufügen</span>
+            </button>
+            <button type="button" class="ux-plus-item" id="ux-chat-live-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
+              <span id="ux-chat-live-label">Live-Sprache</span>
+            </button>
+            <button type="button" class="ux-plus-item" id="ux-chat-mic-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              <span>Frage einsprechen</span>
+            </button>
+            <button type="button" class="ux-plus-item" id="ux-chat-podcast-studio-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+              <span>Podcast-Studio (2-Stufen)</span>
+            </button>
+          </div>
+
+          <input type="file" id="ux-chat-photo-input" accept="image/*" class="hidden" />
+
+          <form class="ux-chat-form" id="ux-chat-form">
+            <div class="ux-chat-input-shell">
+              <button
+                type="button"
+                class="ux-chat-plus-btn"
+                id="ux-chat-plus-btn"
+                aria-label="Anhang oder Werkzeug hinzufügen"
+                aria-expanded="false"
+                title="Bildschirmaufnahme, Foto, Sprache oder Podcast-Studio"
+              >+</button>
+              <input
+                type="text"
+                id="ux-chat-input"
+                class="ux-chat-input"
+                autocomplete="on"
+                autocorrect="on"
+                spellcheck="true"
+                writingsuggestions="true"
+                placeholder="Frage stellen …"
+              />
+            </div>
+            <button type="submit" class="ux-send-btn" id="ux-chat-send-btn">Senden</button>
+          </form>
         </div>
       </div>
-      <div class="ux-chat-toolbar">
-        <button type="button" class="glass-icon-btn ux-tool-btn ${contextPanelOpen || customCtx ? 'is-active' : ''}" id="ux-chat-ctx-btn" title="Eigenes Kontextfenster &amp; Lernvokabeln">Kontext</button>
-        <button type="button" class="glass-icon-btn ux-tool-btn ${isLiveActive ? 'is-active' : ''}" id="ux-chat-live-btn" title="Gemini Live API (Echtzeit-Sprache &amp; Text)">${isLiveActive ? 'Live ●' : 'Live-Sprache'}</button>
-        <button type="button" class="glass-icon-btn ux-tool-btn" id="ux-chat-shot-btn" title="Screenshot optional anhängen" aria-label="Screenshot aufnehmen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span>Screenshot</span></button>
-      </div>
-      ${
-        liveStatus !== 'idle' && liveStatusNote
-          ? `<div class="ux-live-status-bar ${liveStatus}" id="ux-live-status-bar">
-               <span class="ux-live-status-text"><span class="ux-live-dot" aria-hidden="true"></span><span id="ux-live-status-label">${escapeHtml(liveStatusNote)}</span></span>
-               ${
-                 isLiveActive
-                   ? `<div class="ux-live-actions">
-                        <button type="button" class="btn btn-secondary btn-xs ${liveMuted ? 'is-active' : ''}" id="ux-chat-live-mute-btn">${liveMuted ? 'Mikro an' : 'Stumm'}</button>
-                        <button type="button" class="btn btn-danger-soft btn-xs" id="ux-chat-live-stop-btn">Stopp</button>
-                      </div>`
-                   : ''
-               }
-             </div>`
-          : ''
-      }
-      ${
-        contextPanelOpen
-          ? `
-        <div class="ux-chat-ctx-panel" id="ux-chat-ctx-panel">
-          <div class="ux-chat-ctx-meta">
-            <span>Eigenes Kontextfenster (für Chat &amp; Gemini Live)</span>
-            <span class="mono-metric">${vocabLines.length} Lern-Vokabeln aktiv</span>
-          </div>
-          <textarea id="ux-chat-custom-ctx-input" rows="2" placeholder="z.B. Fokus auf Subjonctif, B2-Konnektoren oder aktuelle Klausur-Themen…">${escapeHtml(customCtx)}</textarea>
-          <div class="btn-row" style="justify-content:flex-end;gap:6px;margin-top:6px;">
-            <button type="button" class="btn btn-secondary btn-sm" id="ux-chat-custom-ctx-clear">Leeren</button>
-            <button type="button" class="btn btn-primary btn-sm" id="ux-chat-custom-ctx-save">Kontext speichern</button>
-          </div>
-        </div>
-      `
-          : ''
-      }
-      ${
-        pendingScreenshot?.dataUrl
-          ? `
-        <div class="ux-shot-strip">
-          <img class="ux-shot-thumb" id="ux-shot-thumb-preview" src="${pendingScreenshot.dataUrl}" alt="Erfasster Screenshot" title="Screenshot vergrößern / speichern" />
-          <div style="flex:1;min-width:0;">
-            <div style="font-size:0.8rem;font-weight:600;">Screenshot angehängt</div>
-            <div class="clean-word-meta">Wird mit der nächsten Frage gesendet</div>
-          </div>
-          <button type="button" class="glass-icon-btn" id="ux-chat-resnap-btn" title="Neu aufnehmen">↻</button>
-          <button type="button" class="glass-icon-btn" id="ux-chat-clear-shot-btn" title="Screenshot entfernen">✕</button>
-        </div>
-      `
-          : ''
-      }
-      <div class="ux-chat-messages" id="ux-chat-messages">
-        ${
-          chatHistory.length === 0
-            ? `<div class="ux-chat-empty-state">
-                 <div class="ux-chat-msg assistant">Ich kenne deine <strong>${vocabLines.length} aktuellen Lern-Vokabeln</strong> und deinen Bereich (<strong>${escapeHtml(
-                   activeContext.title
-                 )}</strong>).<br/><small>Ziehe den Balken oben an den linken, rechten oder unteren Rand zum Einrasten.</small></div>
-               </div>`
-            : chatHistory
-                .map(
-                  (m) => `
-              <div class="ux-chat-msg ${m.role}">
-                ${m.screenshotUrl ? `<img class="ux-chat-msg-shot" src="${m.screenshotUrl}" alt="Screenshot" />` : ''}
-                <div class="ux-md-body">${m.role === 'assistant' ? formatChatMarkdown(m.text) : escapeHtml(m.text).replace(/\n/g, '<br/>')}</div>
-              </div>`
-                )
-                .join('')
-        }
-        ${isSending ? `<div class="ux-chat-msg assistant ux-chat-typing"><div class="ux-md-body" id="ux-chat-streaming-bubble">Antwort wird generiert…</div></div>` : ''}
-      </div>
-      <div class="ux-quick-chips">
-        <button type="button" class="ux-quick-chip" data-q="Frage mich 3 meiner aktuellen Lern-Vokabeln ab.">Abfragen</button>
-        <button type="button" class="ux-quick-chip" data-q="Erkläre mir diese Stelle einfach.">Erklären</button>
-        <button type="button" class="ux-quick-chip" data-q="Übersetze den sichtbaren Inhalt kurz ins Deutsche.">Übersetzen</button>
-      </div>
-      <form class="ux-chat-form" id="ux-chat-form">
-        <button type="button" class="glass-icon-btn ${isLiveActive && !liveMuted ? 'is-active' : ''}" id="ux-chat-mic-btn" title="${isLiveActive ? (liveMuted ? 'Live-Mikrofon einschalten' : 'Live-Mikrofon stummschalten') : 'Frage einsprechen / Live-Sprache'}" aria-label="Frage einsprechen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
-        <input type="text" id="ux-chat-input" placeholder="${isLiveActive ? 'Nachricht an Gemini Live…' : 'Frage zu Vokabeln, Grammatik oder Lernstelle…'}" autocomplete="off" />
-        <button type="submit" class="btn btn-primary btn-sm" ${isSending ? 'disabled' : ''}>Senden</button>
-      </form>
-      <div class="ux-chat-resize-handle" title="Größe anpassen" aria-hidden="true"></div>
     `;
 
-    bindDrawerDragAndResize(drawer);
+    domRefs = {
+      rightEdgeZone,
+      backdrop,
+      drawer,
+      resizeEdge: drawer.querySelector('#ux-resize-edge'),
+      closeBtn: drawer.querySelector('#ux-chat-close-btn'),
+      liveSlot: drawer.querySelector('#ux-live-status-slot'),
+      shotSlot: drawer.querySelector('#ux-shot-slot'),
+      messages: drawer.querySelector('#ux-chat-messages'),
+      plusBtn: drawer.querySelector('#ux-chat-plus-btn'),
+      plusPopover: drawer.querySelector('#ux-plus-popover'),
+      shotBtn: drawer.querySelector('#ux-chat-shot-btn'),
+      photoBtn: drawer.querySelector('#ux-chat-photo-btn'),
+      photoInput: drawer.querySelector('#ux-chat-photo-input'),
+      liveBtn: drawer.querySelector('#ux-chat-live-btn'),
+      liveLabel: drawer.querySelector('#ux-chat-live-label'),
+      micBtn: drawer.querySelector('#ux-chat-mic-btn'),
+      podcastStudioBtn: drawer.querySelector('#ux-chat-podcast-studio-btn'),
+      form: drawer.querySelector('#ux-chat-form'),
+      input: drawer.querySelector('#ux-chat-input'),
+      sendBtn: drawer.querySelector('#ux-chat-send-btn'),
+    };
 
-    drawer.querySelectorAll('.ux-dock-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setChatDock(btn.dataset.uxDock);
-        renderChatDrawer();
-      });
+    applyDrawerWidth(savedWidth);
+    syncContextHeaderDom();
+
+    // ---- 1. Echtes 1:1 Ausfahren am rechten Rand via translate3d (Desktop & Handy) + direkter Klick/Tap ----
+    let rightPull = null;
+    rightEdgeZone.addEventListener('pointerdown', (e) => {
+      if (chatOpen) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const w = applyDrawerWidth(savedWidth);
+      rightPull = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocityX: 0,
+        width: w,
+        dragging: false,
+        tx: w,
+      };
+      try {
+        rightEdgeZone.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
     });
 
-    drawer.querySelector('#ux-chat-close-btn')?.addEventListener('click', () => {
-      stopGeminiLiveSession({ silent: true });
-      chatOpen = false;
-      renderChatDrawer();
+    rightEdgeZone.addEventListener('pointermove', (e) => {
+      if (!rightPull || e.pointerId !== rightPull.pointerId) return;
+      const dx = e.clientX - rightPull.startX;
+      if (!rightPull.dragging && Math.abs(dx) > 4) {
+        rightPull.dragging = true;
+        window.__closeMobileSidebar?.();
+        document.body.classList.add('is-dragging', 'cursor-ew');
+        drawer.classList.add('no-transition');
+        backdrop.classList.add('no-transition');
+      }
+      if (!rightPull.dragging) return;
+
+      const now = performance.now();
+      const dt = Math.max(1, now - rightPull.lastTime);
+      rightPull.velocityX = (e.clientX - rightPull.lastX) / dt;
+      rightPull.lastX = e.clientX;
+      rightPull.lastTime = now;
+
+      const tx = Math.max(0, Math.min(rightPull.width, rightPull.width + dx));
+      rightPull.tx = tx;
+      drawer.style.transform = `translate3d(${tx}px, 0, 0)`;
+      backdrop.style.opacity = String(1 - tx / rightPull.width);
     });
-    drawer.querySelector('#ux-chat-ctx-btn')?.addEventListener('click', () => {
-      contextPanelOpen = !contextPanelOpen;
-      renderChatDrawer();
+
+    const finishRightPull = (e) => {
+      if (!rightPull || e.pointerId !== rightPull.pointerId) return;
+      const st = rightPull;
+      rightPull = null;
+
+      document.body.classList.remove('is-dragging', 'cursor-ew');
+      try {
+        if (rightEdgeZone.hasPointerCapture(e.pointerId)) {
+          rightEdgeZone.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!st.dragging) {
+        openDrawer({ focusInput: false });
+        return;
+      }
+      const pulledPx = st.width - st.tx;
+      if (pulledPx > 55 || st.velocityX < -0.35) {
+        openDrawer({ focusInput: false });
+      } else {
+        closeDrawer();
+      }
+    };
+    rightEdgeZone.addEventListener('pointerup', finishRightPull);
+    rightEdgeZone.addEventListener('pointercancel', finishRightPull);
+    rightEdgeZone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openDrawer({ focusInput: true });
+      }
     });
-    drawer.querySelector('#ux-chat-live-btn')?.addEventListener('click', () => {
-      startGeminiLiveSession();
+
+    // ---- 2. Linke 28px Kante: Skalieren (330–680px) & 1:1 Zuschieben ohne Breiten-Verlust (nur >=640px) ----
+    let resizeDrag = null;
+    domRefs.resizeEdge.addEventListener('pointerdown', (e) => {
+      if (!chatOpen) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const { isMobile } = getKursChatWidthBounds(window.innerWidth);
+      if (isMobile) return;
+      e.stopPropagation();
+
+      const currentW = drawer.getBoundingClientRect().width || clampKursChatWidth(savedWidth, window.innerWidth);
+      resizeDrag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocityX: 0,
+        startWidth: currentW,
+        widthBeforeDrag: savedWidth,
+        currentWidth: currentW,
+        tx: 0,
+      };
+      domRefs.resizeEdge.classList.add('is-active');
+      document.body.classList.add('is-dragging', 'cursor-ew');
+      drawer.classList.add('no-transition');
+      backdrop.classList.add('no-transition');
+      try {
+        domRefs.resizeEdge.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
     });
-    drawer.querySelector('#ux-chat-live-stop-btn')?.addEventListener('click', () => {
-      stopGeminiLiveSession();
+
+    domRefs.resizeEdge.addEventListener('pointermove', (e) => {
+      if (!resizeDrag || e.pointerId !== resizeDrag.pointerId) return;
+      const now = performance.now();
+      const dt = Math.max(1, now - resizeDrag.lastTime);
+      resizeDrag.velocityX = (e.clientX - resizeDrag.lastX) / dt;
+      resizeDrag.lastX = e.clientX;
+      resizeDrag.lastTime = now;
+
+      const dx = e.clientX - resizeDrag.startX;
+      const { minWidth, maxWidth } = getKursChatWidthBounds(window.innerWidth);
+      const targetW = resizeDrag.startWidth - dx;
+
+      if (targetW >= minWidth) {
+        resizeDrag.currentWidth = Math.min(maxWidth, targetW);
+        resizeDrag.tx = 0;
+        drawer.style.width = `${Math.round(resizeDrag.currentWidth)}px`;
+        drawer.style.transform = 'translate3d(0px, 0, 0)';
+        backdrop.style.opacity = '1';
+      } else {
+        // Über Minimum nach rechts -> 1:1 zuschieben ohne savedWidth zu verlieren
+        resizeDrag.currentWidth = minWidth;
+        resizeDrag.tx = Math.max(0, minWidth - targetW);
+        drawer.style.width = `${minWidth}px`;
+        drawer.style.transform = `translate3d(${resizeDrag.tx}px, 0, 0)`;
+        backdrop.style.opacity = String(Math.max(0, 1 - resizeDrag.tx / minWidth));
+      }
     });
-    drawer.querySelector('#ux-chat-live-mute-btn')?.addEventListener('click', () => {
-      toggleLiveMute();
+
+    const finishResizeDrag = (e) => {
+      if (!resizeDrag || e.pointerId !== resizeDrag.pointerId) return;
+      const st = resizeDrag;
+      resizeDrag = null;
+
+      domRefs.resizeEdge.classList.remove('is-active');
+      document.body.classList.remove('is-dragging', 'cursor-ew');
+      try {
+        if (domRefs.resizeEdge.hasPointerCapture(e.pointerId)) {
+          domRefs.resizeEdge.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+
+      if (st.tx > 70 || (st.tx > 12 && st.velocityX > 0.4)) {
+        savedWidth = st.widthBeforeDrag;
+        closeDrawer();
+      } else {
+        savedWidth = clampKursChatWidth(st.currentWidth, window.innerWidth);
+        writeSavedWidth(savedWidth);
+        openDrawer({ focusInput: false });
+      }
+    };
+    domRefs.resizeEdge.addEventListener('pointerup', finishResizeDrag);
+    domRefs.resizeEdge.addEventListener('pointercancel', finishResizeDrag);
+
+    // ---- 3. Daumen-Swipe überall im offenen Chat (dx > 12, blockiert weder Scrollen noch Eingabefeld) ----
+    let swipeDrag = null;
+    drawer.addEventListener('pointerdown', (e) => {
+      if (!chatOpen || resizeDrag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target.closest('#ux-resize-edge, input, textarea')) return;
+
+      swipeDrag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocityX: 0,
+        engaged: false,
+        tx: 0,
+        width: drawer.getBoundingClientRect().width || clampKursChatWidth(savedWidth, window.innerWidth),
+      };
     });
-    drawer.querySelector('#ux-chat-custom-ctx-save')?.addEventListener('click', () => {
-      const val = drawer.querySelector('#ux-chat-custom-ctx-input')?.value || '';
-      saveCustomContext(val);
-      contextPanelOpen = false;
-      showToast?.('Eigenes Kontextfenster gespeichert');
-      renderChatDrawer();
+
+    drawer.addEventListener('pointermove', (e) => {
+      if (!swipeDrag || e.pointerId !== swipeDrag.pointerId) return;
+      const dx = e.clientX - swipeDrag.startX;
+      const dy = e.clientY - swipeDrag.startY;
+
+      if (!swipeDrag.engaged) {
+        if (Math.hypot(dx, dy) < 12) return;
+        if (dx > 12 && Math.abs(dx) > Math.abs(dy)) {
+          swipeDrag.engaged = true;
+          closePlusMenu();
+          document.body.classList.add('is-dragging');
+          drawer.classList.add('no-transition');
+          backdrop.classList.add('no-transition');
+          try {
+            drawer.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        } else {
+          swipeDrag = null;
+          return;
+        }
+      }
+
+      const now = performance.now();
+      const dt = Math.max(1, now - swipeDrag.lastTime);
+      swipeDrag.velocityX = (e.clientX - swipeDrag.lastX) / dt;
+      swipeDrag.lastX = e.clientX;
+      swipeDrag.lastTime = now;
+
+      const tx = Math.max(0, Math.min(swipeDrag.width, dx));
+      swipeDrag.tx = tx;
+      drawer.style.transform = `translate3d(${tx}px, 0, 0)`;
+      backdrop.style.opacity = String(Math.max(0, 1 - tx / swipeDrag.width));
     });
-    drawer.querySelector('#ux-chat-custom-ctx-clear')?.addEventListener('click', () => {
-      saveCustomContext('');
-      const inp = drawer.querySelector('#ux-chat-custom-ctx-input');
-      if (inp) inp.value = '';
-      showToast?.('Eigenes Kontextfenster geleert');
-      renderChatDrawer();
+
+    const finishSwipeDrag = (e) => {
+      if (!swipeDrag || e.pointerId !== swipeDrag.pointerId) return;
+      const st = swipeDrag;
+      swipeDrag = null;
+      if (!st.engaged) return;
+
+      document.body.classList.remove('is-dragging');
+      try {
+        if (drawer.hasPointerCapture(e.pointerId)) {
+          drawer.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+
+      if (st.tx > 80 || st.velocityX > 0.4) {
+        closeDrawer();
+      } else {
+        openDrawer({ focusInput: false });
+      }
+    };
+    drawer.addEventListener('pointerup', finishSwipeDrag);
+    drawer.addEventListener('pointercancel', finishSwipeDrag);
+
+    // ---- 4. Click-, Form-, Plus-Menü- & Tastatur-Handler ----
+    domRefs.closeBtn.addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+    domRefs.plusBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePlusMenu();
     });
-    drawer.querySelector('#ux-chat-shot-btn')?.addEventListener('click', () => openChatWithAutoScreenshot());
-    drawer.querySelector('#ux-chat-resnap-btn')?.addEventListener('click', () => openChatWithAutoScreenshot());
-    drawer.querySelector('#ux-chat-clear-shot-btn')?.addEventListener('click', () => {
-      pendingScreenshot = null;
-      renderChatDrawer();
+    domRefs.shotBtn.addEventListener('click', () => {
+      void openChatWithAutoScreenshot();
     });
-    drawer.querySelector('#ux-shot-thumb-preview')?.addEventListener('click', () => {
-      if (!pendingScreenshot?.dataUrl) return;
-      const a = document.createElement('a');
-      a.href = pendingScreenshot.dataUrl;
-      a.download = `vocabeln-screenshot-${Date.now()}.jpg`;
-      a.click();
+    domRefs.photoBtn.addEventListener('click', () => {
+      closePlusMenu();
+      domRefs.photoInput?.click();
     });
-    drawer.querySelector('#ux-chat-mic-btn')?.addEventListener('click', () => {
+    domRefs.photoInput.addEventListener('change', (e) => {
+      const f = e.target?.files?.[0];
+      if (f) handlePhotoFileSelected(f);
+      if (e.target) e.target.value = '';
+    });
+    domRefs.liveBtn.addEventListener('click', () => {
+      closePlusMenu();
+      const isLiveActive = liveStatus === 'connecting' || liveStatus === 'listening' || liveStatus === 'speaking';
+      if (isLiveActive) stopGeminiLiveSession();
+      else void startGeminiLiveSession();
+    });
+    domRefs.micBtn.addEventListener('click', () => {
+      closePlusMenu();
       if (liveStatus === 'listening' || liveStatus === 'speaking') {
         toggleLiveMute();
         return;
       }
       const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
       if (!SpeechRec) {
-        startGeminiLiveSession();
+        void startGeminiLiveSession();
         return;
       }
-      const inp = drawer.querySelector('#ux-chat-input');
-      if (inp) toggleLiveDictation(inp);
+      toggleLiveDictation(domRefs.input);
     });
-    drawer.querySelectorAll('.ux-quick-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const q = chip.dataset.q;
-        if (q) askContextualAi(q);
-      });
-    });
-    drawer.querySelector('#ux-chat-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const inp = drawer.querySelector('#ux-chat-input');
-      const val = inp?.value || '';
-      if (val.trim()) {
-        inp.value = '';
-        askContextualAi(val);
+    domRefs.podcastStudioBtn.addEventListener('click', () => {
+      closePlusMenu();
+      if (typeof podcastTools?.openStudio === 'function') {
+        podcastTools.openStudio({ includeLeeches: true });
+        podcastTools.navigateToPodcast?.();
+        closeDrawer();
+        showToast?.('Podcast-Studio (2-Stufen) geöffnet');
       }
     });
-    const msgBox = drawer.querySelector('#ux-chat-messages');
-    if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+
+    drawer.querySelectorAll('.ux-quick-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const type = chip.dataset.chip;
+        if (type === 'Podcast') {
+          if (typeof podcastTools?.openStudio === 'function') {
+            podcastTools.openStudio({ includeLeeches: true });
+            podcastTools.navigateToPodcast?.();
+            closeDrawer();
+            showToast?.('Podcast-Studio (2-Stufen) geöffnet');
+          } else {
+            void askContextualAi('Bau mir bitte einen Podcast-Prompt mit meinen Blutegeln.');
+          }
+          return;
+        }
+        if (type) void askContextualAi(type);
+      });
+    });
+
+    domRefs.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      closePlusMenu();
+      const val = domRefs.input?.value || '';
+      if (val.trim()) {
+        domRefs.input.value = '';
+        void askContextualAi(val);
+      }
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!plusMenuOpen) return;
+      if (!domRefs.plusPopover.contains(e.target) && !domRefs.plusBtn.contains(e.target)) {
+        closePlusMenu();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'j') {
+        e.preventDefault();
+        toggleChatDrawer();
+      } else if (e.key === 'Escape') {
+        if (plusMenuOpen) {
+          closePlusMenu();
+        } else if (chatOpen) {
+          closeDrawer();
+        }
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (chatOpen && !resizeDrag) {
+        applyDrawerWidth(savedWidth);
+      }
+    });
   }
 
-  function toggleChatDrawer() {
-    chatOpen = !chatOpen;
-    renderChatDrawer();
+  function renderChatDrawer() {
+    ensureKursChatMounted();
+    if (!domRefs) return;
+
+    const isLiveActive = liveStatus === 'connecting' || liveStatus === 'listening' || liveStatus === 'speaking';
+    syncContextHeaderDom();
+    if (domRefs.liveLabel) {
+      domRefs.liveLabel.textContent = isLiveActive ? 'Live-Sprache stoppen' : 'Live-Sprache';
+    }
+    if (domRefs.sendBtn) {
+      domRefs.sendBtn.disabled = Boolean(isSending);
+    }
+
+    // Live status bar
+    if (liveStatus !== 'idle' && liveStatusNote) {
+      domRefs.liveSlot.innerHTML = `
+        <div class="ux-live-status-bar ${liveStatus}" id="ux-live-status-bar">
+          <span class="ux-live-status-text"><span class="ux-live-dot" aria-hidden="true"></span><span id="ux-live-status-label">${escapeHtml(liveStatusNote)}</span></span>
+          ${
+            isLiveActive
+              ? `<div class="ux-live-actions">
+                   <button type="button" class="btn btn-secondary btn-xs ${liveMuted ? 'is-active' : ''}" id="ux-chat-live-mute-btn">${liveMuted ? 'Mikro an' : 'Stumm'}</button>
+                   <button type="button" class="btn btn-danger-soft btn-xs" id="ux-chat-live-stop-btn">Stopp</button>
+                 </div>`
+              : ''
+          }
+        </div>
+      `;
+      domRefs.liveSlot.querySelector('#ux-chat-live-mute-btn')?.addEventListener('click', () => toggleLiveMute());
+      domRefs.liveSlot.querySelector('#ux-chat-live-stop-btn')?.addEventListener('click', () => stopGeminiLiveSession());
+    } else {
+      domRefs.liveSlot.innerHTML = '';
+    }
+
+    // Attached screenshot / photo preview strip
+    if (pendingScreenshot?.dataUrl) {
+      domRefs.shotSlot.innerHTML = `
+        <div class="ux-shot-strip">
+          <img class="ux-shot-thumb" id="ux-shot-thumb-preview" src="${pendingScreenshot.dataUrl}" alt="Anhang" title="Anhang speichern" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:12.5px;font-weight:500;">${escapeHtml(pendingScreenshot.sourceLabel || 'Anhang bereit')}</div>
+            <div class="clean-word-meta">Wird mit der nächsten Nachricht gesendet</div>
+          </div>
+          <button type="button" class="ux-shot-icon-btn" id="ux-chat-resnap-btn" title="Neu aufnehmen">↻</button>
+          <button type="button" class="ux-shot-icon-btn" id="ux-chat-clear-shot-btn" title="Entfernen">&times;</button>
+        </div>
+      `;
+      domRefs.shotSlot.querySelector('#ux-chat-resnap-btn')?.addEventListener('click', () => openChatWithAutoScreenshot());
+      domRefs.shotSlot.querySelector('#ux-chat-clear-shot-btn')?.addEventListener('click', () => {
+        pendingScreenshot = null;
+        renderChatDrawer();
+      });
+      domRefs.shotSlot.querySelector('#ux-shot-thumb-preview')?.addEventListener('click', () => {
+        if (!pendingScreenshot?.dataUrl) return;
+        const a = document.createElement('a');
+        a.href = pendingScreenshot.dataUrl;
+        a.download = `index-os-anhang-${Date.now()}.jpg`;
+        a.click();
+      });
+    } else {
+      domRefs.shotSlot.innerHTML = '';
+    }
+
+    // Messages
+    const leechSummary =
+      typeof podcastTools?.getLeechSummary === 'function' ? podcastTools.getLeechSummary() : { count: 0 };
+    const vocabLines = getActiveVocabLines();
+
+    if (chatHistory.length === 0 && !isSending) {
+      const introText = activeVocab?.word
+        ? `Aktiv ausgewählt: <strong>${escapeHtml(activeVocab.word)}</strong>${
+            activeVocab.translation ? ` (${escapeHtml(activeVocab.translation)})` : ''
+          }. Frag nach Beispielsätzen, Nuancen, Eselsbrücken oder lass mir einen eigenen Podcast mit deinen ${leechSummary.count} Blutegeln vorbereiten.`
+        : `Ich kenne deine <strong>${vocabLines.length} aktuellen Lern-Vokabeln</strong>${
+            leechSummary.count ? ` sowie <strong>${leechSummary.count} erkannte Blutegel</strong>` : ''
+          }. Tippe ein Wort in der Liste an, nutze <strong>+</strong> für Bildschirmaufnahmen & Fotos oder plane hier deinen eigenen Podcast.`;
+      domRefs.messages.innerHTML = `
+        <div class="ux-msg-row tutor">
+          <div class="ux-msg-bubble">
+            <p>${introText}</p>
+          </div>
+        </div>
+      `;
+    } else {
+      domRefs.messages.innerHTML =
+        chatHistory
+          .map((m, idx) => {
+            const roleCls = m.role === 'user' ? 'user' : 'tutor';
+            const bodyHtml =
+              m.role === 'user'
+                ? `<p>${escapeHtml(m.text).replace(/\n/g, '<br/>')}</p>`
+                : `${formatChatMarkdown(m.text)}${m.quote ? `<blockquote>${escapeHtml(m.quote)}</blockquote>` : ''}`;
+            const toolCard = m.podcastTool
+              ? `<div class="ux-tool-action-bar">
+                   <button type="button" class="ux-tool-action-btn" data-tool-msg-idx="${idx}" data-tool-mode="studio">Im Podcast-Studio öffnen</button>
+                   <button type="button" class="ux-tool-action-btn is-primary" data-tool-msg-idx="${idx}" data-tool-mode="generate">Stufe 2: Direkt bauen</button>
+                 </div>`
+              : '';
+            return `
+              <div class="ux-msg-row ${roleCls}">
+                <div class="ux-msg-bubble">
+                  ${m.screenshotUrl ? `<img class="ux-chat-msg-shot" src="${m.screenshotUrl}" alt="Anhang" />` : ''}
+                  <div class="ux-md-body">${bodyHtml}</div>
+                  ${toolCard}
+                </div>
+              </div>
+            `;
+          })
+          .join('') +
+        (isSending
+          ? `<div class="ux-msg-row tutor"><div class="ux-msg-bubble ux-chat-typing"><div class="ux-md-body" id="ux-chat-streaming-bubble">Antwort wird formuliert …</div></div></div>`
+          : '');
+
+      domRefs.messages.querySelectorAll('.ux-tool-action-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const msgIdx = Number(btn.dataset.toolMsgIdx);
+          const mode = btn.dataset.toolMode;
+          const tool = chatHistory[msgIdx]?.podcastTool;
+          if (!tool || typeof podcastTools?.buildFromTool !== 'function') return;
+          podcastTools.navigateToPodcast?.();
+          await podcastTools.buildFromTool({
+            ...tool,
+            autoGenerate: mode === 'generate',
+          });
+          if (mode === 'studio') {
+            closeDrawer();
+          }
+        });
+      });
+    }
+
+    domRefs.messages.scrollTop = domRefs.messages.scrollHeight;
+  }
+
+  // Mount right-edge handle immediately on browser init
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => ensureKursChatMounted(), { once: true });
+    } else {
+      ensureKursChatMounted();
+    }
   }
 
   async function performSafeUpdateAndMigrate() {
@@ -2053,6 +2557,13 @@ export function createUxAssistantController({
   return {
     APP_VERSION,
     setActiveLearningContext,
+    setActiveVocab,
+    openDrawer,
+    closeDrawer,
+    openWithPrompt,
+    getCustomContext: loadCustomContext,
+    setCustomContext: saveCustomContext,
+    getActiveVocabCount: () => getActiveVocabLines().length,
     startFocusedLiveDrill,
     stopGeminiLiveSession,
     toggleLiveDictation,

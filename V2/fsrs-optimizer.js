@@ -47,31 +47,42 @@ function resolveTimestampMs(entry) {
  * Sammelt sämtliche reviewLog-Einträge aus klassischem Tagesdeck & Daily Loop,
  * dedupliziert nach Karte + Zeitstempel und liefert chronologische Karten-Sequenzen.
  */
-export function collectReviewHistory(progressMap = {}, dailyLoopSrsMap = {}) {
+export function collectReviewHistory(progressMap = {}, dailyLoopSrsMap = {}, archivedLogs = []) {
   const byCard = new Map();
+
+  const recordEvent = (cardId, log) => {
+    if (!cardId || !log) return;
+    const rating = mapEntryRating(log);
+    const tsMs = resolveTimestampMs(log);
+    if (!rating || tsMs === null) return;
+    if (!byCard.has(cardId)) byCard.set(cardId, new Map());
+    const eventsByTs = byCard.get(cardId);
+    const dedupKey = `${tsMs}_${rating}`;
+    if (!eventsByTs.has(dedupKey)) {
+      eventsByTs.set(dedupKey, { tsMs, rating });
+    }
+  };
 
   const ingestMap = (sourceMap) => {
     if (!sourceMap || typeof sourceMap !== 'object') return;
     for (const [cardId, entry] of Object.entries(sourceMap)) {
       const logs = Array.isArray(entry?.reviewLog) ? entry.reviewLog : [];
-      if (logs.length === 0) continue;
-      if (!byCard.has(cardId)) byCard.set(cardId, new Map());
-      const eventsByTs = byCard.get(cardId);
       for (let idx = 0; idx < logs.length; idx++) {
-        const log = logs[idx];
-        const rating = mapEntryRating(log);
-        const tsMs = resolveTimestampMs(log);
-        if (!rating || tsMs === null) continue;
-        const dedupKey = `${tsMs}_${rating}`;
-        if (!eventsByTs.has(dedupKey)) {
-          eventsByTs.set(dedupKey, { tsMs, rating });
-        }
+        recordEvent(cardId, logs[idx]);
       }
     }
   };
 
   ingestMap(progressMap);
   ingestMap(dailyLoopSrsMap);
+
+  if (Array.isArray(archivedLogs)) {
+    for (let i = 0; i < archivedLogs.length; i++) {
+      const row = archivedLogs[i];
+      if (!row) continue;
+      recordEvent(String(row.cardId || row.wordId || ''), row);
+    }
+  }
 
   const cardSequences = [];
   let totalReviews = 0;
@@ -255,7 +266,77 @@ export async function optimizeFsrs6WeightsAsync(
     optimizedLoss: Number(bestLoss.toFixed(6)),
     sampleCount: baseEval.sampleCount,
     improved,
+    executionMode: 'main_thread',
   };
+}
+
+/**
+ * Führt die 21-Parameter-Optimierung bevorzugt in einem echten ES-Module-Web-Worker
+ * (off-main-thread) aus und fällt in Umgebungen ohne Worker sauber auf main_thread zurück.
+ */
+export async function optimizeFsrs6WeightsInWorker(cardSequences = [], options = {}) {
+  const canUseWorker =
+    typeof Worker === 'function' &&
+    typeof window !== 'undefined' &&
+    options?.forceMainThread !== true;
+
+  if (!canUseWorker) {
+    return optimizeFsrs6WeightsAsync(cardSequences, options);
+  }
+
+  return new Promise((resolve) => {
+    let worker = null;
+    let settled = false;
+    const reqId = `fsrs-opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const fallbackToMain = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        worker?.terminate();
+      } catch {
+        // ignore
+      }
+      optimizeFsrs6WeightsAsync(cardSequences, options).then(resolve);
+    };
+
+    try {
+      worker = new Worker(new URL('./fsrs-optimizer-worker.js', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (event) => {
+        const msg = event?.data || {};
+        if (msg.id !== reqId) return;
+        if (msg.type === 'progress') {
+          options?.onProgress?.(msg.progress);
+          return;
+        }
+        if (msg.type === 'result' && !settled) {
+          settled = true;
+          try {
+            worker.terminate();
+          } catch {
+            // ignore
+          }
+          resolve({ ...(msg.result || {}), executionMode: 'worker' });
+          return;
+        }
+        if (msg.type === 'error') {
+          fallbackToMain();
+        }
+      };
+      worker.onerror = () => fallbackToMain();
+      const { onProgress: _ignored, forceMainThread: _ignoredFlag, ...serializableOpts } = options || {};
+      worker.postMessage({
+        id: reqId,
+        type: 'optimize',
+        cardSequences,
+        options: serializableOpts,
+      });
+    } catch {
+      fallbackToMain();
+    }
+  });
 }
 
 export function loadOptimizerState() {
@@ -292,6 +373,7 @@ export function createFsrsOptimizerController({
   schedulerService,
   getProgressMap,
   getDailyLoopSrsMap,
+  getArchivedLogs,
   onStateChange,
   threshold = FSRS_OPTIMIZER_THRESHOLD,
 } = {}) {
@@ -306,6 +388,7 @@ export function createFsrsOptimizerController({
     baseLoss: null,
     optimizedLoss: null,
     sampleCount: 0,
+    executionMode: 'main_thread',
   };
 
   function hydrateFromStorage() {
@@ -332,11 +415,21 @@ export function createFsrsOptimizerController({
     return false;
   }
 
-  function getStatus() {
-    const { totalReviews } = collectReviewHistory(
+  function readMergedHistory() {
+    const archived = typeof getArchivedLogs === 'function' ? getArchivedLogs() || [] : [];
+    const history = collectReviewHistory(
       getProgressMap?.() || {},
-      getDailyLoopSrsMap?.() || {}
+      getDailyLoopSrsMap?.() || {},
+      archived
     );
+    return {
+      ...history,
+      archivedLogCount: Array.isArray(archived) ? archived.length : 0,
+    };
+  }
+
+  function getStatus() {
+    const { totalReviews, archivedLogCount } = readMergedHistory();
     const activePersonalized =
       totalReviews >= threshold &&
       Boolean(runtimeState.isPersonalized) &&
@@ -345,10 +438,12 @@ export function createFsrsOptimizerController({
 
     return {
       totalReviews,
+      archivedLogCount,
       threshold,
       pct: Math.min(100, Math.round((totalReviews / threshold) * 100)),
       isPersonalized: activePersonalized,
       isRunning,
+      executionMode: runtimeState.executionMode || (typeof Worker === 'function' ? 'worker' : 'main_thread'),
       status: isRunning
         ? 'optimizing'
         : totalReviews < threshold
@@ -367,10 +462,7 @@ export function createFsrsOptimizerController({
 
   async function runOptimization({ force = false } = {}) {
     if (isRunning) return getStatus();
-    const { totalReviews, cardSequences } = collectReviewHistory(
-      getProgressMap?.() || {},
-      getDailyLoopSrsMap?.() || {}
-    );
+    const { totalReviews, cardSequences } = readMergedHistory();
 
     if (totalReviews < threshold) {
       applyWeightsToScheduler(totalReviews);
@@ -390,7 +482,7 @@ export function createFsrsOptimizerController({
     isRunning = true;
     onStateChange?.(getStatus());
     try {
-      const res = await optimizeFsrs6WeightsAsync(cardSequences, {
+      const res = await optimizeFsrs6WeightsInWorker(cardSequences, {
         totalReviews,
         threshold,
         maxPasses: 2,
@@ -406,6 +498,7 @@ export function createFsrsOptimizerController({
         baseLoss: res.baseLoss,
         optimizedLoss: res.optimizedLoss,
         sampleCount: res.sampleCount,
+        executionMode: res.executionMode || 'main_thread',
       };
       saveOptimizerState(runtimeState);
       applyWeightsToScheduler(totalReviews);
@@ -426,10 +519,7 @@ export function createFsrsOptimizerController({
 
   function init() {
     hydrateFromStorage();
-    const { totalReviews } = collectReviewHistory(
-      getProgressMap?.() || {},
-      getDailyLoopSrsMap?.() || {}
-    );
+    const { totalReviews } = readMergedHistory();
     const active = applyWeightsToScheduler(totalReviews);
     if (
       totalReviews >= threshold &&
@@ -445,10 +535,7 @@ export function createFsrsOptimizerController({
   }
 
   function notifyReviewRecorded() {
-    const { totalReviews } = collectReviewHistory(
-      getProgressMap?.() || {},
-      getDailyLoopSrsMap?.() || {}
-    );
+    const { totalReviews } = readMergedHistory();
     if (totalReviews < threshold) {
       applyWeightsToScheduler(totalReviews);
     } else if (
@@ -474,6 +561,7 @@ export function createFsrsOptimizerController({
       baseLoss: null,
       optimizedLoss: null,
       sampleCount: 0,
+      executionMode: typeof Worker === 'function' ? 'worker' : 'main_thread',
     };
     schedulerService?.setCustomWeights?.(null);
     const st = getStatus();

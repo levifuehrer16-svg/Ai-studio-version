@@ -20,6 +20,15 @@ import {
 } from './audio-engine.js';
 import { renderCrossMiniBadgeHtml, hydrateCrossTranslations } from './cross-translate.js';
 import { getLanguageMeta, normalizeLangCode, resolveTtsLocale } from './languages/registry.js';
+import { geminiGenerateContent, hasGeminiAccess, GEMINI_TEXT_MODELS } from './gemini-client.js';
+import {
+  PODCAST_STUDIO_STYLES,
+  extractLeechVocabItems,
+  mixPodcastVocabPool,
+  buildPodcastDirectorPrompt,
+  parseCustomPodcastScriptJson,
+  buildOfflineCustomPodcastScript,
+} from './podcast-studio.js';
 
 const SVG = {
   play: '<svg class="lg-svg sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
@@ -46,11 +55,14 @@ export function createVocabPodcastController({
   getUserProgress,
   getDailyLoopItems,
   getAllLoopItems,
+  getDailyLoopSrsMap,
   getSettings,
   getActiveLanguages,
   getCustomLanguages,
+  getCustomAiContext,
   onPodcastCompleted,
   onContextChanged,
+  onOpenChatWithPrompt,
   showToast,
 }) {
   let hostEl = null;
@@ -58,9 +70,22 @@ export function createVocabPodcastController({
   let customItemsOverride = null;
   let selectedVoice = getSelectedVoiceId();
   let speed = 1.0;
-  let pauseSec = 2.0;
+  let pauseSec = 1.5;
   let loopEpisode = false;
   let maxWords = 15;
+
+  // Blutegel-Mischung & 2-Stufen Custom-Podcast-Studio
+  let mixLeechesEnabled = true;
+  let leechRatio = 0.35;
+  let studioOpen = false;
+  let studioStyle = 'report_narrative';
+  let studioTitle = '';
+  let studioFocusNote = '';
+  let studioDurationMin = 5;
+  let studioPromptText = '';
+  let studioIsGenerating = false;
+  let studioStatusMsg = '';
+  let customAiEpisode = null; // { title, summary, segments, sections, items }
 
   let episodeSections = []; // [{ id, title, bullets, quiz: [3 questions], segmentIndices }]
   let episodeSegments = [];
@@ -75,12 +100,27 @@ export function createVocabPodcastController({
   let programmaticScrollUntil = 0;
   let manualScrollHandler = null;
 
-  function resolvePodcastItems() {
+  function getDetectedLeeches(limit = 24) {
+    return extractLeechVocabItems({
+      allVocab: getAllVocab?.() || [],
+      frenchVocab: getFrenchVocab?.() || [],
+      progressMap: getUserProgress?.() || {},
+      dailyLoopSrsMap: typeof getDailyLoopSrsMap === 'function' ? getDailyLoopSrsMap() || {} : {},
+      maxCount: limit,
+    });
+  }
+
+  function resolveBasePodcastItems() {
     const activeLangs = (typeof getActiveLanguages === 'function' ? getActiveLanguages() : null) ||
       getSettings?.()?.activeLanguages || ['en', 'fr'];
     const frActive = activeLangs.includes('fr');
     if (!frActive && (sourceMode === 'french_all' || sourceMode === 'french_abitur')) {
       sourceMode = 'daily_loop';
+    }
+
+    if (sourceMode === 'leeches_only') {
+      const leeches = getDetectedLeeches(maxWords);
+      if (leeches.length) return leeches;
     }
 
     if (sourceMode === 'custom_override' && Array.isArray(customItemsOverride) && customItemsOverride.length) {
@@ -155,6 +195,33 @@ export function createVocabPodcastController({
     }));
   }
 
+  function resolvePodcastItems() {
+    if (sourceMode === 'ai_custom' && customAiEpisode?.items?.length) {
+      return customAiEpisode.items;
+    }
+    const baseItems = resolveBasePodcastItems();
+    const leeches = getDetectedLeeches(Math.max(maxWords, 20));
+    if (sourceMode === 'leeches_only') {
+      return leeches.length ? leeches.slice(0, maxWords) : baseItems;
+    }
+    if (sourceMode === 'daily_plus_leeches') {
+      return mixPodcastVocabPool({
+        baseItems,
+        leechItems: leeches,
+        includeLeeches: true,
+        leechRatio: Math.max(0.35, leechRatio),
+        maxWords,
+      });
+    }
+    return mixPodcastVocabPool({
+      baseItems,
+      leechItems: leeches,
+      includeLeeches: mixLeechesEnabled,
+      leechRatio,
+      maxWords,
+    });
+  }
+
   /**
    * Builds 3 multiple-choice quiz questions directly from a podcast section's vocabulary items.
    */
@@ -215,7 +282,7 @@ export function createVocabPodcastController({
       sectionIdx: 0,
       lang: 'de-DE',
       label: 'Intro',
-      text: `Willkommen zu deinem Vokabel-Podcast mit ${selectedVoice}. Wir gehen ${items.length} ausgewählte Vokabeln in kompakten Abschnitten durch — sprich in den Pausen laut mit.`,
+      text: `Willkommen zu deinem Vokabel-Podcast. Wir gehen ${items.length} ausgewählte Vokabeln in kompakten Abschnitten durch — sprich in den Pausen ruhig laut mit.`,
     });
 
     for (let s = 0; s < items.length; s += chunkSize) {
@@ -298,12 +365,142 @@ export function createVocabPodcastController({
   }
 
   function rebuildEpisode() {
+    if (sourceMode === 'ai_custom' && customAiEpisode?.segments?.length) {
+      episodeSegments = customAiEpisode.segments;
+      episodeSections = customAiEpisode.sections;
+      if (currentSegIdx >= episodeSegments.length) currentSegIdx = 0;
+      return customAiEpisode.items || [];
+    }
     const items = resolvePodcastItems();
     const built = buildStructuredEpisode(items);
     episodeSegments = built.segments;
     episodeSections = built.sections;
     if (currentSegIdx >= episodeSegments.length) currentSegIdx = 0;
     return items;
+  }
+
+  function buildStage1Prompt(overrideOpts = {}) {
+    if (typeof overrideOpts.style === 'string' && overrideOpts.style) studioStyle = overrideOpts.style;
+    if (typeof overrideOpts.title === 'string') studioTitle = overrideOpts.title;
+    if (typeof overrideOpts.focusNote === 'string') studioFocusNote = overrideOpts.focusNote;
+    if (typeof overrideOpts.includeLeeches === 'boolean') mixLeechesEnabled = overrideOpts.includeLeeches;
+    if (typeof overrideOpts.leechRatio === 'number' && Number.isFinite(overrideOpts.leechRatio)) {
+      leechRatio = Math.max(0, Math.min(1, overrideOpts.leechRatio));
+    }
+    if (typeof overrideOpts.maxWords === 'number' && Number.isFinite(overrideOpts.maxWords)) {
+      maxWords = Math.max(4, Math.min(40, Math.round(overrideOpts.maxWords)));
+    }
+    if (typeof overrideOpts.sourceMode === 'string' && overrideOpts.sourceMode && overrideOpts.sourceMode !== 'ai_custom') {
+      sourceMode = overrideOpts.sourceMode;
+    }
+
+    const baseItems = resolveBasePodcastItems();
+    const leeches = getDetectedLeeches(Math.max(maxWords, 20));
+    const items = mixPodcastVocabPool({
+      baseItems,
+      leechItems: leeches,
+      includeLeeches: sourceMode === 'leeches_only' ? true : mixLeechesEnabled,
+      leechRatio: sourceMode === 'leeches_only' ? 1 : leechRatio,
+      maxWords,
+    });
+    const customGlobalContext = typeof getCustomAiContext === 'function' ? getCustomAiContext() : '';
+    studioPromptText = buildPodcastDirectorPrompt({
+      items,
+      title: studioTitle,
+      style: studioStyle,
+      focusNote: studioFocusNote,
+      includeLeeches: sourceMode === 'leeches_only' ? true : mixLeechesEnabled,
+      durationMin: studioDurationMin,
+      customGlobalContext,
+    });
+    studioStatusMsg = `Stufe 1 bereit (${items.length} Wörter, ${items.filter((x) => x.isLeech).length} Blutegel) — du kannst den Prompt jetzt frei anpassen.`;
+    return { prompt: studioPromptText, items };
+  }
+
+  function applyCustomScriptResult(parsedScript, items) {
+    if (!parsedScript || !parsedScript.segments?.length) return false;
+    const sectionsWithQuiz = parsedScript.sections.map((sec, idx) => ({
+      ...sec,
+      quiz: buildSectionQuiz(idx, sec.chunkItems?.length ? sec.chunkItems : items, items),
+    }));
+    customAiEpisode = {
+      title: parsedScript.title || studioTitle || 'Eigener KI-Podcast',
+      summary: parsedScript.summary || '',
+      segments: parsedScript.segments,
+      sections: sectionsWithQuiz,
+      items,
+    };
+    sourceMode = 'ai_custom';
+    quizAnswers = {};
+    stopPlayback();
+    currentSegIdx = 0;
+    rebuildEpisode();
+    return true;
+  }
+
+  async function generateStage2Podcast() {
+    if (studioIsGenerating) return false;
+    const baseItems = resolveBasePodcastItems();
+    const leeches = getDetectedLeeches(Math.max(maxWords, 20));
+    const items = mixPodcastVocabPool({
+      baseItems,
+      leechItems: leeches,
+      includeLeeches: sourceMode === 'leeches_only' ? true : mixLeechesEnabled,
+      leechRatio: sourceMode === 'leeches_only' ? 1 : leechRatio,
+      maxWords,
+    });
+
+    if (!studioPromptText.trim()) {
+      buildStage1Prompt();
+    }
+
+    studioIsGenerating = true;
+    studioStatusMsg = 'Stufe 2 läuft — KI schreibt dein individuelles Podcast-Skript…';
+    if (hostEl) render(hostEl);
+
+    const settings = getSettings?.() || {};
+    let parsed = null;
+    let usedOffline = false;
+
+    try {
+      if (hasGeminiAccess(settings)) {
+        const res = await geminiGenerateContent({
+          apiKey: settings.geminiApiKey,
+          model: GEMINI_TEXT_MODELS[0],
+          fallbackModels: GEMINI_TEXT_MODELS.slice(1),
+          body: {
+            contents: [{ role: 'user', parts: [{ text: studioPromptText }] }],
+          },
+          timeoutMs: 28000,
+        });
+        if (res?.ok && res.text) {
+          parsed = parseCustomPodcastScriptJson(res.text, items, settings);
+        }
+      }
+    } catch {
+      parsed = null;
+    }
+
+    if (!parsed) {
+      usedOffline = true;
+      parsed = buildOfflineCustomPodcastScript({
+        items,
+        title: studioTitle,
+        style: studioStyle,
+        focusNote: studioFocusNote,
+        pauseSec,
+        settings,
+      });
+    }
+
+    studioIsGenerating = false;
+    applyCustomScriptResult(parsed, items);
+    studioStatusMsg = usedOffline
+      ? `Eigener Podcast lokal erstellt (${parsed.segments.length} Sprechzeilen) — direkt abspielbar.`
+      : `KI-Podcast „${parsed.title}“ erstellt (${parsed.segments.length} Sprechzeilen) — direkt abspielbar.`;
+    showToast?.(usedOffline ? 'Eigener Podcast erstellt (Offline-Modus)' : `KI-Podcast „${parsed.title}“ bereit`);
+    if (hostEl) render(hostEl);
+    return true;
   }
 
   function stopPlayback() {
@@ -318,51 +515,76 @@ export function createVocabPodcastController({
     updateLyricsAndPlayerVisuals();
   }
 
-  function waitMs(ms) {
+  function waitMs(ms, token) {
     return new Promise((resolve) => {
-      pauseTimeoutId = setTimeout(resolve, ms);
+      pauseTimeoutId = setTimeout(() => {
+        pauseTimeoutId = null;
+        resolve();
+      }, ms);
+      if (token !== activeRunToken) {
+        clearTimeout(pauseTimeoutId);
+        pauseTimeoutId = null;
+        resolve();
+      }
     });
   }
 
   async function runPlaybackLoop(token) {
     const settings = getSettings?.() || {};
-    while (token === activeRunToken && isPlaying && currentSegIdx < episodeSegments.length) {
-      const seg = episodeSegments[currentSegIdx];
-      onContextChanged?.({
-        type: 'podcast_line',
-        title: `Podcast · ${seg.label}`,
-        summary: seg.text,
-      });
-      updateLyricsAndPlayerVisuals({ scrollIfEnabled: true });
+    try {
+      while (token === activeRunToken && isPlaying && currentSegIdx < episodeSegments.length) {
+        const seg = episodeSegments[currentSegIdx];
+        if (!seg || !String(seg.text || '').trim()) {
+          currentSegIdx += 1;
+          continue;
+        }
+        onContextChanged?.({
+          type: 'podcast_line',
+          title: `Podcast · ${seg.label}`,
+          summary: seg.text,
+        });
+        updateLyricsAndPlayerVisuals({ scrollIfEnabled: true });
 
-      const res = await speakSegmentWithCascade(seg.text, {
-        lang: seg.lang,
-        rate: speed,
-        voiceId: selectedVoice,
-        lessonId: `podcast_${sourceMode}`,
-        blockId: seg.id,
-        settings,
-        preferCache: true,
-      });
-      if (res?.provider) lastProviderBadge = res.provider;
-      updateLyricsAndPlayerVisuals();
-
-      if (token !== activeRunToken || !isPlaying) return;
-      if (seg.pauseAfterMs > 0) await waitMs(seg.pauseAfterMs);
-      if (token !== activeRunToken || !isPlaying) return;
-      currentSegIdx += 1;
-    }
-
-    if (token === activeRunToken && isPlaying) {
-      onPodcastCompleted?.();
-      if (loopEpisode && episodeSegments.length > 0) {
-        currentSegIdx = 0;
-        runPlaybackLoop(token);
-      } else {
-        isPlaying = false;
-        currentSegIdx = 0;
+        try {
+          const res = await speakSegmentWithCascade(seg.text, {
+            lang: seg.lang,
+            rate: speed,
+            voiceId: selectedVoice,
+            lessonId: `podcast_${sourceMode}`,
+            blockId: seg.id,
+            settings,
+            preferCache: true,
+          });
+          if (res?.provider) lastProviderBadge = res.provider;
+        } catch (err) {
+          lastProviderBadge = 'Browser-Stimme (Fallback)';
+          if (token !== activeRunToken || !isPlaying) return;
+          showToast?.(`Audio-Hinweis: ${err?.message || 'Abschnitt übersprungen'}`);
+        }
         updateLyricsAndPlayerVisuals();
-        showToast?.('Vokabel-Podcast abgeschlossen');
+
+        if (token !== activeRunToken || !isPlaying) return;
+        if (seg.pauseAfterMs > 0) await waitMs(seg.pauseAfterMs, token);
+        if (token !== activeRunToken || !isPlaying) return;
+        currentSegIdx += 1;
+      }
+
+      if (token === activeRunToken && isPlaying) {
+        onPodcastCompleted?.();
+        if (loopEpisode && episodeSegments.length > 0) {
+          currentSegIdx = 0;
+          void runPlaybackLoop(token);
+        } else {
+          isPlaying = false;
+          currentSegIdx = 0;
+          updateLyricsAndPlayerVisuals();
+          showToast?.('Vokabel-Podcast abgeschlossen');
+        }
+      }
+    } catch {
+      if (token === activeRunToken) {
+        isPlaying = false;
+        updateLyricsAndPlayerVisuals();
       }
     }
   }
@@ -373,13 +595,22 @@ export function createVocabPodcastController({
       showToast?.('Keine Vokabeln für den Podcast gefunden.');
       return;
     }
+    // Mobile/Chromium Audio-Geste direkt im Klick entsperren
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.resume?.();
+      }
+    } catch {
+      // ignore
+    }
     stopPlayback();
     isPlaying = true;
     isPaused = false;
     autoScrollEnabled = true;
+    if (currentSegIdx >= episodeSegments.length) currentSegIdx = 0;
     const token = ++activeRunToken;
     updateLyricsAndPlayerVisuals({ scrollIfEnabled: true });
-    runPlaybackLoop(token);
+    void runPlaybackLoop(token);
   }
 
   function togglePlayPause() {
@@ -478,19 +709,29 @@ export function createVocabPodcastController({
       settings.activeLanguages || ['en', 'fr'];
     const frActive = activeLangs.includes('fr');
 
+    const detectedLeeches = getDetectedLeeches(30);
+    const activeLeechCount = items.filter((it) => it.isLeech).length;
+
     container.innerHTML = `
       <div class="pod-shell">
         <div class="manager-clean-head">
           <div class="manager-head-row">
             <div>
-              <h1 style="margin:0;">Vokabel-Podcast</h1>
+              <h1 style="margin:0;">${sourceMode === 'ai_custom' && customAiEpisode?.title ? escapeHtml(customAiEpisode.title) : 'Vokabel-Podcast'}</h1>
               <p class="muted" style="margin:0.2rem 0 0;">
-                Spotify-Lyrics, Stichpunkte &amp; 3 Quizfragen je Abschnitt · <span id="pod-provider-badge">${escapeHtml(lastProviderBadge)}</span>
+                ${
+                  sourceMode === 'ai_custom' && customAiEpisode?.summary
+                    ? `${escapeHtml(customAiEpisode.summary)} · `
+                    : 'Spotify-Lyrics, Stichpunkte &amp; 3 Quizfragen je Abschnitt · '
+                }<span id="pod-provider-badge">${escapeHtml(lastProviderBadge)}</span>
               </p>
             </div>
             <div class="btn-row">
               <span class="clean-word-meta" id="pod-cache-stat"></span>
-              <button type="button" class="glass-pill-btn" id="pod-export-txt-btn">${SVG.doc} <span>Skript</span></button>
+              <button type="button" class="btn btn-secondary btn-sm ${studioOpen ? 'is-active' : ''}" id="pod-open-studio-btn">
+                <span>${studioOpen ? 'Studio schließen' : 'Skript bearbeiten / Studio'}</span>
+              </button>
+              <button type="button" class="link-btn pod-export-link" id="pod-export-txt-btn" title="Aktuelles Skript als Textdatei speichern">Als .txt</button>
             </div>
           </div>
 
@@ -499,6 +740,11 @@ export function createVocabPodcastController({
               <span>Vokabel-Quelle</span>
               <select id="pod-source-select">
                 ${
+                  customAiEpisode
+                    ? `<option value="ai_custom" ${sourceMode === 'ai_custom' ? 'selected' : ''}>Eigener KI-Podcast (${escapeHtml(customAiEpisode.title)})</option>`
+                    : ''
+                }
+                ${
                   customItemsOverride
                     ? `<option value="custom_override" ${
                         sourceMode === 'custom_override' ? 'selected' : ''
@@ -506,6 +752,8 @@ export function createVocabPodcastController({
                     : ''
                 }
                 <option value="daily_loop" ${sourceMode === 'daily_loop' ? 'selected' : ''}>Heutige Tagesrunde</option>
+                <option value="daily_plus_leeches" ${sourceMode === 'daily_plus_leeches' ? 'selected' : ''}>Mischung: Tagesrunde + Blutegel (${detectedLeeches.length})</option>
+                <option value="leeches_only" ${sourceMode === 'leeches_only' ? 'selected' : ''}>Nur Blutegel &amp; Sorgenkinder (${detectedLeeches.length})</option>
                 <option value="all_loop" ${sourceMode === 'all_loop' ? 'selected' : ''}>Alle Wörter der Tagesrunde</option>
                 ${
                   frActive
@@ -518,7 +766,7 @@ export function createVocabPodcastController({
             </label>
 
             <label class="input-group">
-              <span>Stimme (Fenrir Standard)</span>
+              <span>Sprecherstimme</span>
               <select id="pod-voice-select">
                 ${AUDIO_ENGINE_VOICES.map(
                   (v) => `<option value="${v.id}" ${selectedVoice === v.id ? 'selected' : ''}>${escapeHtml(v.label)}</option>`
@@ -533,7 +781,7 @@ export function createVocabPodcastController({
                   ${[0.85, 0.95, 1.0, 1.15, 1.3].map((v) => `<option value="${v}" ${speed === v ? 'selected' : ''}>${v}×</option>`).join('')}
                 </select>
                 <select id="pod-pause-select" class="select-sm">
-                  ${[0, 1.5, 2.0, 3.0].map((v) => `<option value="${v}" ${pauseSec === v ? 'selected' : ''}>${v}s</option>`).join('')}
+                  ${[0, 1.0, 1.5, 2.0, 3.0].map((v) => `<option value="${v}" ${pauseSec === v ? 'selected' : ''}>${v}s</option>`).join('')}
                 </select>
                 <select id="pod-limit-select" class="select-sm">
                   ${[9, 15, 25, 40].map((v) => `<option value="${v}" ${maxWords === v ? 'selected' : ''}>${v} Wörter</option>`).join('')}
@@ -541,13 +789,89 @@ export function createVocabPodcastController({
               </div>
             </label>
           </div>
+
+          <div class="pod-leech-bar">
+            <label class="pod-leech-toggle">
+              <input type="checkbox" id="pod-mix-leeches-chk" ${mixLeechesEnabled ? 'checked' : ''} />
+              <span>Blutegel-Erkennung einmischen</span>
+            </label>
+            <span class="clean-word-meta" id="pod-leech-count-meta">
+              ${detectedLeeches.length} erkannt · ${activeLeechCount} in dieser Episode
+            </span>
+            <label class="pod-leech-ratio-wrap">
+              <span class="clean-word-meta">Anteil</span>
+              <select id="pod-leech-ratio-select" class="select-sm" ${mixLeechesEnabled ? '' : 'disabled'}>
+                ${[
+                  { v: 0.25, l: '25 %' },
+                  { v: 0.35, l: '35 %' },
+                  { v: 0.5, l: '50 %' },
+                  { v: 0.75, l: '75 %' },
+                  { v: 1.0, l: '100 %' },
+                ]
+                  .map((opt) => `<option value="${opt.v}" ${Math.abs(leechRatio - opt.v) < 0.05 ? 'selected' : ''}>${opt.l}</option>`)
+                  .join('')}
+              </select>
+            </label>
+          </div>
         </div>
+
+        ${
+          studioOpen
+            ? `
+          <section class="pod-studio-panel" id="pod-studio-panel" aria-label="Eigener Podcast Studio">
+            <div class="pod-studio-head">
+              <div>
+                <h2 class="pod-studio-title">Eigener Podcast · 2-Stufen-Studio</h2>
+                <p class="muted" style="margin:2px 0 0;">Erst den Regie-Prompt erzeugen und nach Wunsch anpassen, danach in Stufe 2 von der KI vertonbar bauen lassen.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-open-chat-btn">Im Kurs-Chat planen</button>
+            </div>
+
+            <div class="pod-studio-form-grid">
+              <label class="input-group">
+                <span>Titel-Idee (optional)</span>
+                <input type="text" id="pod-studio-title-input" value="${escapeHtml(studioTitle)}" placeholder="z. B. Abendrunde Gesellschaft & Blutegel" autocorrect="on" spellcheck="true" writingsuggestions="true" />
+              </label>
+
+              <label class="input-group">
+                <span>Stil &amp; Aufbau</span>
+                <select id="pod-studio-style-select">
+                  ${PODCAST_STUDIO_STYLES.map(
+                    (st) => `<option value="${st.id}" ${studioStyle === st.id ? 'selected' : ''}>${escapeHtml(st.label)}</option>`
+                  ).join('')}
+                </select>
+              </label>
+
+              <label class="input-group pod-studio-span-2">
+                <span>Eigene Wünsche / Thema (z. B. Eselsbrücken, Kontraste, Dialog, Prüfungsfokus)</span>
+                <input type="text" id="pod-studio-focus-input" value="${escapeHtml(studioFocusNote)}" placeholder="z. B. Erkläre feine Unterschiede und baue meine Blutegel doppelt ein…" autocorrect="on" spellcheck="true" writingsuggestions="true" />
+              </label>
+            </div>
+
+            <div class="pod-studio-step-bar">
+              <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-build-prompt-btn">1. Prompt erzeugen / aktualisieren</button>
+              <button type="button" class="btn btn-primary btn-sm" id="pod-studio-generate-btn" ${studioIsGenerating ? 'disabled' : ''}>
+                ${studioIsGenerating ? 'KI baut Podcast…' : '2. Podcast mit KI bauen'}
+              </button>
+            </div>
+
+            ${studioStatusMsg ? `<div class="pod-studio-status" id="pod-studio-status">${escapeHtml(studioStatusMsg)}</div>` : ''}
+
+            <label class="input-group" style="margin-top:8px;">
+              <span>Regie-Prompt (Stufe 1 — frei bearbeitbar vor dem Generieren)</span>
+              <textarea id="pod-studio-prompt-input" rows="7" placeholder="Klicke auf „1. Prompt erzeugen“, um alle gewählten Wörter & Blutegel als bearbeitbaren Prompt aufzubauen…" autocorrect="on" spellcheck="true" writingsuggestions="true">${escapeHtml(studioPromptText)}</textarea>
+            </label>
+          </section>
+        `
+            : ''
+        }
 
         <!-- Single-Row Editorial Transport Bar -->
         <div class="card panel pod-player-card">
           <div class="pod-badge-row">
             <span class="lang-code-tag">${items.length} Wörter</span>
-            <span class="clean-word-meta">${episodeSections.length} Abschnitte · Offline bereit</span>
+            <span class="clean-word-meta">${episodeSections.length} Abschnitte${activeLeechCount ? ` · ${activeLeechCount} Blutegel` : ''}</span>
+            <span class="clean-word-meta" id="pod-provider-badge">${escapeHtml(lastProviderBadge || 'Bereit')}</span>
             <button type="button" class="link-btn ${isPlaying || isPaused ? '' : 'hidden'}" id="pod-stop-btn" title="Zurücksetzen" style="margin-left:auto;">Stopp</button>
           </div>
           <div class="dl-progress-bar">
@@ -721,6 +1045,57 @@ export function createVocabPodcastController({
       currentSegIdx = 0;
       updateLyricsAndPlayerVisuals();
     });
+    container.querySelector('#pod-open-studio-btn')?.addEventListener('click', () => {
+      studioOpen = !studioOpen;
+      if (studioOpen && !studioPromptText.trim()) {
+        buildStage1Prompt();
+      }
+      render(container);
+    });
+
+    container.querySelector('#pod-mix-leeches-chk')?.addEventListener('change', (e) => {
+      mixLeechesEnabled = Boolean(e.target.checked);
+      if (sourceMode === 'ai_custom') sourceMode = 'daily_loop';
+      stopPlayback();
+      currentSegIdx = 0;
+      render(container);
+    });
+
+    container.querySelector('#pod-leech-ratio-select')?.addEventListener('change', (e) => {
+      leechRatio = Math.max(0, Math.min(1, Number(e.target.value) || 0.35));
+      if (sourceMode === 'ai_custom') sourceMode = 'daily_loop';
+      stopPlayback();
+      currentSegIdx = 0;
+      render(container);
+    });
+
+    container.querySelector('#pod-studio-title-input')?.addEventListener('input', (e) => {
+      studioTitle = e.target.value;
+    });
+    container.querySelector('#pod-studio-style-select')?.addEventListener('change', (e) => {
+      studioStyle = e.target.value || 'calm_coach';
+    });
+    container.querySelector('#pod-studio-focus-input')?.addEventListener('input', (e) => {
+      studioFocusNote = e.target.value;
+    });
+    container.querySelector('#pod-studio-prompt-input')?.addEventListener('input', (e) => {
+      studioPromptText = e.target.value;
+    });
+    container.querySelector('#pod-studio-build-prompt-btn')?.addEventListener('click', () => {
+      buildStage1Prompt();
+      render(container);
+      showToast?.('Stufe 1: Podcast-Prompt erstellt');
+    });
+    container.querySelector('#pod-studio-generate-btn')?.addEventListener('click', () => {
+      void generateStage2Podcast();
+    });
+    container.querySelector('#pod-studio-open-chat-btn')?.addEventListener('click', () => {
+      if (!studioPromptText.trim()) buildStage1Prompt();
+      onOpenChatWithPrompt?.(
+        `Hilf mir, diesen eigenen Podcast zu verfeinern (Stil: ${studioStyle}, Blutegel: ${mixLeechesEnabled ? `${Math.round(leechRatio * 100)}%` : 'aus'}). Was sollten wir am Ablauf oder an den Beispielen noch verbessern?`
+      );
+    });
+
     container.querySelector('#pod-export-txt-btn')?.addEventListener('click', exportScriptTxt);
 
     container.querySelectorAll('.spotify-lyric-line').forEach((btn) => {
@@ -749,9 +1124,54 @@ export function createVocabPodcastController({
     hydrateCrossTranslations(container, { settings: getSettings?.() || {} });
   }
 
+  function openStudio(preset = {}) {
+    studioOpen = true;
+    buildStage1Prompt(preset);
+    if (hostEl) render(hostEl);
+    return {
+      prompt: studioPromptText,
+      leeches: getDetectedLeeches(20),
+    };
+  }
+
+  async function buildFromTool(opts = {}) {
+    studioOpen = true;
+    if (typeof opts.promptOverride === 'string' && opts.promptOverride.trim()) {
+      studioPromptText = opts.promptOverride.trim();
+    } else {
+      buildStage1Prompt(opts);
+    }
+    if (opts.autoGenerate) {
+      await generateStage2Podcast();
+    } else if (hostEl) {
+      render(hostEl);
+    }
+    return {
+      prompt: studioPromptText,
+      studioOpen,
+      sourceMode,
+    };
+  }
+
+  function getLeechSummary() {
+    const list = getDetectedLeeches(20);
+    return {
+      count: list.length,
+      words: list.slice(0, 12).map((w) => ({
+        word: w.word,
+        translation: w.translation,
+        lapses: w.lapses,
+        language: w.language,
+      })),
+    };
+  }
+
   return {
     render,
     stop: stopPlayback,
     launchWithCustomItems,
+    openStudio,
+    buildFromTool,
+    getLeechSummary,
   };
 }

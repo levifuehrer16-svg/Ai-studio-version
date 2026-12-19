@@ -54,6 +54,33 @@ export function diffDateKeys(olderKey, newerKey) {
   return Math.round((b - a) / 86400000);
 }
 
+function normalizeActiveDatesList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  for (const item of rawList) {
+    const s = String(item || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) seen.add(s);
+  }
+  return Array.from(seen).sort().slice(-730);
+}
+
+export function computeLongestStreakRun(activeDates = []) {
+  const sorted = normalizeActiveDatesList(activeDates);
+  if (!sorted.length) return 0;
+  let best = 1;
+  let cur = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = diffDateKeys(sorted[i - 1], sorted[i]);
+    if (gap === 1) {
+      cur += 1;
+      if (cur > best) best = cur;
+    } else if (gap > 1) {
+      cur = 1;
+    }
+  }
+  return best;
+}
+
 export function normalizeStreakState(raw = {}, todayKey = getLogicalDateKey()) {
   const bufferDays = Number.isFinite(Number(raw.bufferDays))
     ? Math.max(0, Math.min(STREAK_MAX_BUFFER_DAYS, Math.floor(Number(raw.bufferDays))))
@@ -62,9 +89,18 @@ export function normalizeStreakState(raw = {}, todayKey = getLogicalDateKey()) {
     ? Math.max(0, Math.floor(Number(raw.rechargeProgress)))
     : 0;
   const reviewedToday = raw.todayDate === todayKey ? Math.max(0, Number(raw.reviewedToday || 0)) : 0;
+  const count = Math.max(0, Math.floor(Number(raw.count || 0)));
+  const activeDates = normalizeActiveDatesList(raw.activeDates);
+  const longestStreak = Math.max(
+    count,
+    Math.max(0, Math.floor(Number(raw.longestStreak || 0))),
+    computeLongestStreakRun(activeDates)
+  );
 
   return {
-    count: Math.max(0, Math.floor(Number(raw.count || 0))),
+    count,
+    longestStreak,
+    activeDates,
     lastActiveDate: raw.lastActiveDate || null,
     streakAwardedDate: raw.streakAwardedDate || null,
     reviewedToday,
@@ -127,11 +163,17 @@ export function recordStreakActivity(
     };
   }
 
+  const nextActiveDates = state.activeDates.includes(todayKey)
+    ? state.activeDates
+    : normalizeActiveDatesList([...state.activeDates, todayKey]);
+
   // Heute bereits gesichert -> nur Zähler hochzählen
   if (state.streakAwardedDate === todayKey) {
     return {
       streak: {
         ...state,
+        activeDates: nextActiveDates,
+        longestStreak: Math.max(state.longestStreak, state.count, computeLongestStreakRun(nextActiveDates)),
         reviewedToday,
         lastActiveDate: todayKey,
         lastActionSource: source || state.lastActionSource,
@@ -201,6 +243,8 @@ export function recordStreakActivity(
   return {
     streak: {
       count: nextCount,
+      longestStreak: Math.max(state.longestStreak, nextCount, computeLongestStreakRun(nextActiveDates)),
+      activeDates: nextActiveDates,
       lastActiveDate: todayKey,
       streakAwardedDate: todayKey,
       reviewedToday,
@@ -212,6 +256,190 @@ export function recordStreakActivity(
     justSecuredToday: reviewedToday >= STREAK_MIN_ACTIONS_PER_DAY,
     usedBufferDays,
     rechargedBuffer,
+  };
+}
+
+function shiftDateKey(dateKey, deltaDays) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ''));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
+  return formatLocalDateKey(d);
+}
+
+/**
+ * Baut eine vollständige, rein echte Monats- und Tagesdaten-Übersicht für die Lernserie-Seite
+ * aus Streak-Historie, Vokabel-Kalender, Progress-Zeitstempeln und heutiger Tagesrunde.
+ */
+export function buildStreakCalendarSnapshot({
+  streak = {},
+  progress = {},
+  vocabList = [],
+  calendarLog = {},
+  todayPlannedWords = [],
+  todayKey = getLogicalDateKey(),
+} = {}) {
+  const reconciled = reconcileFairStreak(streak || {}, todayKey);
+  const completedToday =
+    reconciled.streakAwardedDate === todayKey ||
+    (reconciled.todayDate === todayKey && Number(reconciled.reviewedToday || 0) >= STREAK_MIN_ACTIONS_PER_DAY);
+
+  const doneDates = new Set(reconciled.activeDates || []);
+  const wordsByDate = new Map();
+  const plannedByDate = new Map();
+
+  const addWord = (map, key, word) => {
+    const clean = String(word || '').trim();
+    if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(key) || !clean) return;
+    if (!map.has(key)) map.set(key, []);
+    const arr = map.get(key);
+    if (!arr.some((w) => w.toLowerCase() === clean.toLowerCase())) {
+      arr.push(clean);
+    }
+  };
+
+  if (completedToday) doneDates.add(todayKey);
+  if (reconciled.streakAwardedDate && reconciled.streakAwardedDate <= todayKey) {
+    doneDates.add(reconciled.streakAwardedDate);
+  }
+
+  // Rückwirkende Rekonstruktion laufender Streak-Tage, falls activeDates noch leer war
+  const anchorDate = reconciled.streakAwardedDate || reconciled.lastActiveDate;
+  if (anchorDate && reconciled.count > 0) {
+    for (let i = 0; i < Math.min(reconciled.count, 365); i++) {
+      const k = shiftDateKey(anchorDate, -i);
+      if (k && k <= todayKey) doneDates.add(k);
+    }
+  }
+
+  // 1. Echte gelernte Wörter aus dem Vokabel-Kalender (vocabeln_calendar_log_v1)
+  if (calendarLog && typeof calendarLog === 'object') {
+    for (const [k, entries] of Object.entries(calendarLog)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !Array.isArray(entries) || entries.length === 0) continue;
+      if (k <= todayKey) doneDates.add(k);
+      for (const entry of entries) {
+        addWord(wordsByDate, k, entry?.word);
+      }
+    }
+  }
+
+  // 2. Rückwirkender Abgleich aus state.progress (lastReviewed & anstehende FSRS-Termine)
+  const vocabById = new Map();
+  for (const w of vocabList || []) {
+    if (w && w.id) vocabById.set(w.id, w);
+  }
+  if (progress && typeof progress === 'object') {
+    for (const [id, entry] of Object.entries(progress)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const wordText = vocabById.get(id)?.word || '';
+      const rawReview = entry.lastReviewed || entry.lastReviewedAt || entry.fsrs?.last_review;
+      if (rawReview) {
+        const dt = new Date(rawReview);
+        if (!Number.isNaN(dt.getTime())) {
+          const revKey = getLogicalDateKey(dt);
+          if (revKey <= todayKey) {
+            doneDates.add(revKey);
+            if (wordText) addWord(wordsByDate, revKey, wordText);
+          }
+        }
+      }
+      if (entry.nextDueAt && /^\d{4}-\d{2}-\d{2}$/.test(entry.nextDueAt) && entry.nextDueAt > todayKey) {
+        if (wordText) addWord(plannedByDate, entry.nextDueAt, wordText);
+      }
+    }
+  }
+
+  // 3. Heutige geplante Wörter (für den Tages-Detailbereich, wenn heute noch offen oder ergänzt)
+  for (const w of todayPlannedWords || []) {
+    addWord(plannedByDate, todayKey, typeof w === 'string' ? w : w?.word);
+  }
+
+  const longestStreak = Math.max(
+    reconciled.longestStreak || 0,
+    reconciled.count || 0,
+    computeLongestStreakRun(Array.from(doneDates))
+  );
+
+  const countDoneInMonth = (year, monthZero) => {
+    const prefix = `${year}-${pad2(monthZero + 1)}-`;
+    let n = 0;
+    for (const k of doneDates) {
+      if (k.startsWith(prefix)) n += 1;
+    }
+    return n;
+  };
+
+  const getDayDetail = (dateKey) => {
+    const isToday = dateKey === todayKey;
+    const isFuture = dateKey > todayKey;
+    const done = doneDates.has(dateKey);
+    const learnedWords = (wordsByDate.get(dateKey) || []).slice(0, 12);
+    const scheduledWords = (plannedByDate.get(dateKey) || []).slice(0, 12);
+
+    if (isToday) {
+      const displayWords = learnedWords.length ? learnedWords : scheduledWords;
+      const statusLabel = completedToday ? 'Erledigt' : 'Heute noch offen';
+      let note = '';
+      if (completedToday) {
+        note = learnedWords.length
+          ? `${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'} heute gelernt`
+          : `${Math.max(1, reconciled.reviewedToday || 1)} Lern-Aktionen heute abgeschlossen`;
+      } else {
+        note = scheduledWords.length
+          ? `${scheduledWords.length} ${scheduledWords.length === 1 ? 'Wort' : 'Wörter'} für heute vorgesehen`
+          : '1 Lern-Aktion sichert deinen heutigen Tag.';
+      }
+      return { key: dateKey, done: completedToday, isToday: true, isFuture: false, statusLabel, note, words: displayWords };
+    }
+
+    if (isFuture) {
+      return {
+        key: dateKey,
+        done: false,
+        isToday: false,
+        isFuture: true,
+        statusLabel: 'Geplant',
+        note: scheduledWords.length
+          ? `${scheduledWords.length} Wiederholungen für diesen Tag vorgemerkt`
+          : 'Wiederholungen werden automatisch für diesen Tag bereitgestellt.',
+        words: scheduledWords,
+      };
+    }
+
+    if (done) {
+      return {
+        key: dateKey,
+        done: true,
+        isToday: false,
+        isFuture: false,
+        statusLabel: 'Erledigt',
+        note: learnedWords.length
+          ? `${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'} gelernt`
+          : 'Lernsitzung abgeschlossen.',
+        words: learnedWords,
+      };
+    }
+
+    return {
+      key: dateKey,
+      done: false,
+      isToday: false,
+      isFuture: false,
+      statusLabel: 'Pause',
+      note: 'Keine Lernsitzung an diesem Tag.',
+      words: [],
+    };
+  };
+
+  return {
+    todayKey,
+    streakDays: reconciled.count,
+    longestStreak,
+    completedToday,
+    reviewedToday: reconciled.reviewedToday,
+    bufferDays: reconciled.bufferDays,
+    doneDates,
+    countDoneInMonth,
+    getDayDetail,
   };
 }
 

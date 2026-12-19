@@ -14,6 +14,7 @@
 
 import { geminiGenerateContent, hasGeminiAccess, GEMINI_FAST_TEXT_MODELS } from './gemini-client.js';
 import { normalizeLangCode } from './languages/registry.js';
+import { findVocabByLemma } from './lemma-service.js';
 
 export const EXAMPLE_WORD_TRANS_CACHE_KEY = 'vocabeln_example_word_trans_v1';
 const MAX_CACHE_ENTRIES = 600;
@@ -127,7 +128,11 @@ export function findLocalVocabMatch(word, lang, vocabList = []) {
   const exactAny = vocabList.find((v) => v && cleanLookupToken(v.word).toLowerCase() === clean);
   if (exactAny) return exactAny;
 
-  // Einfache Flexions-Normalisierung (Plural -s/-es, Past -ed, -ing)
+  // UPG-L6: Gemeinsames Grundformen-Modul (inkl. unregelmäßiger Formen wie ran -> run, fait -> faire)
+  const lemmaHit = findVocabByLemma(clean, vocabList, targetLang);
+  if (lemmaHit) return lemmaHit;
+
+  // Fallback: Einfache Flexions-Normalisierung (Plural -s/-es, Past -ed, -ing)
   const stems = [];
   if (clean.endsWith('ies') && clean.length > 4) stems.push(`${clean.slice(0, -3)}y`);
   if (clean.endsWith('ing') && clean.length > 5) {

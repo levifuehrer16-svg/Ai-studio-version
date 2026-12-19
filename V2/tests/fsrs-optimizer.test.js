@@ -5,7 +5,18 @@ import {
   FSRS_OPTIMIZER_THRESHOLD,
   collectReviewHistory,
   optimizeFsrs6WeightsAsync,
+  optimizeFsrs6WeightsInWorker,
+  createFsrsOptimizerController,
 } from '../fsrs-optimizer.js';
+import {
+  FSRS_REVLOG_DB_NAME,
+  initFsrsReviewLog,
+  appendFsrsReviewLog,
+  getAllFsrsReviewLogs,
+  getCachedFsrsReviewLogs,
+  importFsrsReviewLogs,
+  clearFsrsReviewLogs,
+} from '../fsrs-review-log.js';
 import { checkParameters, default_w, Rating } from '../vendor/ts-fsrs.js';
 
 function buildSyntheticCardSequences({ cardCount = 60, reviewsPerCard = 9, failRate = 0.25 } = {}) {
@@ -97,3 +108,102 @@ test('collectReviewHistory sammelt & dedupliziert reviewLog über Progress + Dai
   assert.equal(totalReviews, 3);
   assert.equal(cardSequences.length, 3);
 });
+
+test('Etappe 1 (FSRS-6): Getrennte Passiv- (85%) und Aktiv-Ziel-Retention (92%)', () => {
+  const svc = createSchedulerService();
+  assert.equal(svc.getScopeRetention('passive'), 0.85);
+  assert.equal(svc.getScopeRetention('active'), 0.92);
+  assert.equal(svc.getScopeRetention('passive', { passive: 0.84, active: 0.94 }), 0.84);
+  assert.equal(svc.validateScopeRetention(0.75), 0.8);
+  assert.equal(svc.validateScopeRetention(0.98), 0.96);
+
+  // Gleiche Review-Karte: Passiv (85%) ergibt längere Intervalle als Aktiv (92%)
+  const t0 = new Date('2026-12-01T10:00:00.000Z');
+  const t1 = new Date('2026-12-05T10:00:00.000Z');
+  const base = svc.createCard({ word_type: 'noun', deck_id: 'oxford5000', now: t0 });
+  const rev1 = svc.reviewCard(base, 'Good', { now: t0, schedulerOptions: { enable_fuzz: false } }).card;
+  const passiveNext = svc.reviewCard(rev1, 'Good', {
+    now: t1,
+    vocab_scope: 'passive',
+    scopeRetention: { passive: 0.85, active: 0.92 },
+    schedulerOptions: { enable_fuzz: false },
+  }).card;
+  const activeNext = svc.reviewCard(rev1, 'Good', {
+    now: t1,
+    vocab_scope: 'active',
+    scopeRetention: { passive: 0.85, active: 0.92 },
+    schedulerOptions: { enable_fuzz: false },
+  }).card;
+
+  assert.ok(
+    passiveNext.scheduled_days > activeNext.scheduled_days,
+    `Expected passive interval (${passiveNext.scheduled_days}d) > active interval (${activeNext.scheduled_days}d)`
+  );
+});
+
+test('Etappe 1 (FSRS-6): Unbegrenztes Review-Log-Archiv (fsrs-review-log.js) & Deduplizierung mit collectReviewHistory', async () => {
+  assert.equal(FSRS_REVLOG_DB_NAME, 'vocabeln_fsrs_revlog_v1');
+  await clearFsrsReviewLogs();
+  await initFsrsReviewLog();
+
+  await appendFsrsReviewLog({
+    cardId: 'word-alpha',
+    timestamp: '2026-12-10T09:00:00.000Z',
+    rating: 'Good',
+    vocabScope: 'passive',
+    source: 'daily',
+  });
+  await appendFsrsReviewLog({
+    cardId: 'word-alpha',
+    timestamp: '2026-12-12T09:00:00.000Z',
+    rating: 'Easy',
+    vocabScope: 'active',
+    source: 'loop',
+  });
+  const imported = await importFsrsReviewLogs([
+    { cardId: 'word-beta', timestamp: '2026-12-13T10:00:00.000Z', rating: 'Hard', source: 'daily' },
+  ]);
+  assert.equal(imported, 1);
+
+  const allLogs = await getAllFsrsReviewLogs();
+  assert.equal(allLogs.length, 3);
+  assert.equal(getCachedFsrsReviewLogs().length, 3);
+
+  // Merge mit doppeltem Eintrag in state.progress darf nicht doppelt zählen
+  const merged = collectReviewHistory(
+    {
+      'word-alpha': {
+        reviewLog: [{ timestamp: '2026-12-10T09:00:00.000Z', rating: 'Good' }],
+      },
+    },
+    {},
+    allLogs
+  );
+  assert.equal(merged.totalReviews, 3);
+  assert.equal(merged.cardSequences.length, 2);
+
+  await clearFsrsReviewLogs();
+});
+
+test('Etappe 1 (FSRS-6): Web-Worker-Optimizer API mit sauberem Fallback & Controller-Status', async () => {
+  const seq = buildSyntheticCardSequences({ cardCount: 68, reviewsPerCard: 8, failRate: 0.28 }); // 544 Reviews
+  const res = await optimizeFsrs6WeightsInWorker(seq, { maxPasses: 1, yieldMs: 0 });
+  assert.equal(res.totalReviews, 544);
+  assert.equal(res.weights.length, 21);
+  assert.equal(res.executionMode, 'main_thread'); // Node hat keinen Browser-Worker → sauberer Fallback
+
+  const svc = createSchedulerService();
+  const ctrl = createFsrsOptimizerController({
+    schedulerService: svc,
+    getProgressMap: () => ({}),
+    getDailyLoopSrsMap: () => ({}),
+    getArchivedLogs: () => [
+      { cardId: 'w1', timestamp: '2026-12-10T09:00:00.000Z', rating: 'Good' },
+      { cardId: 'w2', timestamp: '2026-12-11T09:00:00.000Z', rating: 'Easy' },
+    ],
+  });
+  const st = ctrl.init();
+  assert.equal(st.totalReviews, 2);
+  assert.equal(st.archivedLogCount, 2);
+});
+

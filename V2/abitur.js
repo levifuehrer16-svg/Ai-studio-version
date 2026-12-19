@@ -466,7 +466,7 @@ export function createAbiturController({
   const saved = loadSavedAbitur();
 
   const st = {
-    mode: 'listening', // 'listening' | 'reading' | 'mediation'
+    mode: 'mediation', // 'mediation' | 'reading' | 'listening'
     examStrict: true,
     selectedIndex: { listening: 0, reading: 0, mediation: 0 },
     playsUsed: {},
@@ -776,23 +776,21 @@ export function createAbiturController({
     const daysToFinishUpper = Math.max(1, Math.ceil(remainingUpper / Math.max(1, recVocabPerDay)));
 
     return `
-      <div class="card panel abi-planner-card">
-        <div class="abi-planner-top">
+      <details class="card panel abi-plan-disclosure">
+        <summary class="abi-plan-summary">
+          <span>Abitur-Zeitplan (optional · noch ${daysLeft} Tage · ${doneTotal}/${allTasks.length} Aufgaben bearbeitet)</span>
+          <svg class="lg-svg sm disclosure-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div class="abi-planner-top" style="margin-top:0.85rem;">
           <div>
-            <div class="btn-row" style="margin-bottom:0.35rem;">
-              <span class="badge-level C1">Abitur-Lernplan (12. → 13. Klasse)</span>
-              <span class="abi-topic-pill">Noch ${daysLeft} Tage bis Ziel</span>
-              <span class="abi-topic-pill">Katalog: ${doneTotal}/${allTasks.length} bearbeitet</span>
-            </div>
-            <h2 style="margin:0;font-size:1.18rem;">Gezielt auf das Abitur vorbereiten</h2>
-            <p class="muted" style="margin:0.2rem 0 0;">
+            <p class="muted" style="margin:0;">
               Offen auf Abitur-Niveau (B2/C1): <strong>${remainingUpper} Vokabeln</strong> (Gesamt offen: ${remainingAll}).
-              Mit <strong>${recVocabPerDay} Vokabeln/Tag</strong> erreichst du dein B2/C1-Ziel in ca. <strong>${daysToFinishUpper} Tagen</strong>.
+              Mit <strong>${recVocabPerDay} Vokabeln/Tag</strong> erreichst du dein Ziel in ca. <strong>${daysToFinishUpper} Tagen</strong>.
             </p>
           </div>
           <div class="abi-planner-controls">
             <label class="abi-inline-field">
-              <span>Ziel (z. B. Start 13. Kl.)</span>
+              <span>Zieldatum</span>
               <input type="date" id="abi-plan-date" value="${escapeHtml(st.plan.targetDate)}" />
             </label>
             <label class="abi-inline-field">
@@ -804,25 +802,11 @@ export function createAbiturController({
               </select>
             </label>
             <button type="button" class="btn btn-primary btn-sm" id="abi-apply-plan-btn">
-              ${recVocabPerDay}/Tag (B2/C1) aktivieren
+              ${recVocabPerDay}/Tag übernehmen
             </button>
           </div>
         </div>
-
-        <div class="abi-daily-missions">
-          <div class="abi-mission-pill ${vocabMissionDone ? 'done' : ''}">
-            ${vocabMissionDone ? '✓ ' : ''}<strong>Vokabel-Pensum heute:</strong> ${reviewedToday} / ${dailyTargetCurrent} geübt
-          </div>
-          <div class="abi-mission-pill ${triageMissionDone ? 'done' : ''}">
-            ${triageMissionDone ? '✓ ' : ''}<strong>Schnell-Sortierung:</strong> ${triagedToday} / ${recTriagePerDay} heute sortiert
-          </div>
-          <div class="abi-mission-pill ${abiDoneToday ? 'done' : ''}">
-            ${abiDoneToday ? '✓ ' : ''}<strong>Abitur-Aufgabe heute:</strong> ${
-              abiDoneToday ? 'Erledigt' : '1 Aufgabe im Katalog bearbeiten'
-            }
-          </div>
-        </div>
-      </div>
+      </details>
     `;
   }
 
@@ -832,10 +816,8 @@ export function createAbiturController({
       <div class="card panel abi-catalog-card">
         <div class="abi-catalog-head">
           <div>
-            <strong style="font-size:0.94rem;">${escapeHtml(modeLabel)}-Katalog (${doneInMode} / ${
-              list.length
-            } bearbeitet)</strong>
-            <small class="muted" style="display:block;">Wähle einen Text aus — bereits bearbeitete Aufgaben mit Feedback sind grün markiert.</small>
+            <strong style="font-size:0.95rem;">${escapeHtml(modeLabel)} · Aufgaben-Auswahl (${doneInMode}/${list.length})</strong>
+            <small class="muted" style="display:block;margin-top:0.15rem;">Gezielte 15–25 Min. Sachverhalts-Aufgaben — wähle eine Aufgabe aus, wenn du bereit bist.</small>
           </div>
         </div>
         <div class="abi-catalog-grid">
@@ -843,6 +825,7 @@ export function createAbiturController({
             .map((t, i) => {
               const done = st.completed[t.id];
               const isActive = i === activeIdx;
+              const durationTag = t.durationHint || '15–25 Min.';
               return `
                 <button
                   type="button"
@@ -851,7 +834,7 @@ export function createAbiturController({
                 >
                   <div class="abi-cat-top">
                     <span class="abi-cat-status ${done ? 'done' : ''}">
-                      ${done ? `✓ Bearbeitet · ${done.np} NP` : 'Offen'}
+                      ${done ? `✓ ${done.np} NP` : escapeHtml(durationTag)}
                     </span>
                     <span class="abi-cat-num">#${i + 1}</span>
                   </div>
@@ -860,7 +843,7 @@ export function createAbiturController({
                   ${
                     done
                       ? `<div class="abi-cat-feedback">Feedback: ${escapeHtml(done.summary)}</div>`
-                      : `<div class="abi-cat-feedback muted">${escapeHtml(t.durationHint || t.wordTarget || t.level)}</div>`
+                      : `<div class="abi-cat-feedback muted">${escapeHtml(t.wordTarget || t.level || 'Sachverhalt erklären')}</div>`
                   }
                 </button>
               `;

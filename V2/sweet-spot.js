@@ -6,6 +6,12 @@
  * und Darstellung wie A2–B1 ein („schnelles Upgrade“ im Tagespaket).
  */
 
+import { getLemmaKey } from './lemma-service.js';
+import {
+  evaluateOverloadGuard,
+  computeGentleReturnOrder,
+} from './retrieval-scaffolding.js';
+
 export const SWEET_SPOT_LEVELS = Object.freeze(['A1', 'A2', 'B1']);
 
 const GERMAN_STOPWORDS = new Set([
@@ -409,10 +415,15 @@ export function selectSweetSpotDailyPackage({
   nowMs = Date.now(),
   prioritizeLearning = true,
   shuffleFn = null,
+  enableOverloadGuard = false,
+  dueThrottleThreshold = 25,
+  dailyMinutesBudget = 0,
+  avgSecPerCard = 18,
+  getRetrievability = null,
+  dedupeByLemma = false,
 } = {}) {
   const shuffle = typeof shuffleFn === 'function' ? shuffleFn : defaultShuffle;
   const eligible = candidates.filter((w) => w && w.id && progress[w.id]?.status !== 'mastered');
-  const limit = Math.max(1, Math.min(Math.round(Number(dailyGoal) || 20), eligible.length));
 
   const dueSweetSpot = [];
   const dueOther = [];
@@ -450,8 +461,34 @@ export function selectSweetSpotDailyPackage({
       (a, b) => getDueUrgencyScore(b.progress, nowMs) - getDueUrgencyScore(a.progress, nowMs)
     );
 
-  const orderedDueSweetSpot = sortDue(dueSweetSpot);
-  const orderedDueOther = sortDue(dueOther);
+  const totalDueCount = dueSweetSpot.length + dueOther.length;
+  const overloadGuard = enableOverloadGuard
+    ? evaluateOverloadGuard({
+        dueCount: totalDueCount,
+        dueThreshold: dueThrottleThreshold,
+        dailyMinutesBudget,
+        avgSecPerCard,
+        baseLightQuota: lightQuota,
+        baseChallengingQuota: challengingQuota,
+        baseDailyGoal: dailyGoal,
+      })
+    : null;
+
+  const effectiveDailyGoal = overloadGuard ? overloadGuard.recommendedLimit : dailyGoal;
+  const limit = Math.max(1, Math.min(Math.round(Number(effectiveDailyGoal) || 20), eligible.length));
+
+  const gentleReturn =
+    enableOverloadGuard && typeof getRetrievability === 'function'
+      ? computeGentleReturnOrder([...dueSweetSpot, ...dueOther], {
+          getRetrievability,
+          now: new Date(nowMs),
+        })
+      : { isGentleReturn: false, ordered: [], calmHeadline: '', warmUpCount: 0, maxOverdueDays: 0 };
+
+  const orderedDueAll = gentleReturn.isGentleReturn
+    ? gentleReturn.ordered
+    : [...sortDue(dueSweetSpot), ...sortDue(dueOther)];
+
   const newShuffle = typeof shuffleFn === 'function'
     ? shuffleFn
     : (arr) => seededShuffleForDate(arr, todayKey);
@@ -469,9 +506,15 @@ export function selectSweetSpotDailyPackage({
     if (ui < shuffledUpgrades.length) blendedNewSweetSpot.push(shuffledUpgrades[ui++]);
   }
 
-  // Einstellbares Tageskontingent neuer Karten (Standard: 5 anspruchsvoll + 3 leicht/ableitbar)
-  const NEW_CHALLENGING_QUOTA = Math.max(0, Math.min(20, Math.round(Number(challengingQuota ?? 5))));
-  const NEW_LIGHT_QUOTA = Math.max(0, Math.min(20, Math.round(Number(lightQuota ?? 3))));
+  // Einstellbares Tageskontingent neuer Karten (Standard: 5 anspruchsvoll + 3 leicht/ableitbar; mit UPG-L6 Neuwörter-Bremse)
+  const NEW_CHALLENGING_QUOTA = Math.max(
+    0,
+    Math.min(20, Math.round(Number(overloadGuard ? overloadGuard.challengingQuota : (challengingQuota ?? 5))))
+  );
+  const NEW_LIGHT_QUOTA = Math.max(
+    0,
+    Math.min(20, Math.round(Number(overloadGuard ? overloadGuard.lightQuota : (lightQuota ?? 3))))
+  );
   const pickedNewLight = blendedNewSweetSpot.slice(0, NEW_LIGHT_QUOTA);
   const pickedNewChallenging = shuffledNewOther.slice(0, NEW_CHALLENGING_QUOTA);
   const curatedNewCards = [...pickedNewLight, ...pickedNewChallenging];
@@ -481,17 +524,22 @@ export function selectSweetSpotDailyPackage({
     : [];
 
   const orderedList = [
-    ...orderedDueSweetSpot,
-    ...orderedDueOther,
+    ...orderedDueAll,
     ...curatedNewCards,
     ...extraPool,
   ];
 
   const picked = [];
   const seen = new Set();
+  const seenLemmas = new Set();
   for (const entry of orderedList) {
     if (picked.length >= limit) break;
     if (seen.has(entry.vocab.id)) continue;
+    if (dedupeByLemma && (entry.progress?.status || 'new') === 'new') {
+      const lKey = getLemmaKey(entry.vocab.word, entry.vocab.language || 'en');
+      if (lKey && seenLemmas.has(lKey)) continue;
+      if (lKey) seenLemmas.add(lKey);
+    }
     seen.add(entry.vocab.id);
     picked.push(entry);
   }
@@ -500,6 +548,8 @@ export function selectSweetSpotDailyPackage({
     items: picked.map((e) => e.vocab),
     ids: picked.map((e) => e.vocab.id),
     entries: picked,
+    overloadGuard,
+    gentleReturn,
     stats: {
       dueSweetSpotCount: picked.filter(
         (e) => e.progress?.status === 'learning' && isCardDueToday(e.progress, todayKey, nowMs) && e.eff.isSweetSpot
@@ -514,6 +564,7 @@ export function selectSweetSpotDailyPackage({
         (e) => (e.progress?.status || 'new') !== 'learning' && !e.eff.isSweetSpot
       ).length,
       cognateUpgradeCount: picked.filter((e) => e.eff.isCognateUpgrade).length,
+      totalDueAvailable: totalDueCount,
     },
   };
 }

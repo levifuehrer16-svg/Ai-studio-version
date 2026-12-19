@@ -7,8 +7,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Index OS" />
-    <meta name="theme-color" content="#FAF9F6" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F2F0EA" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0F1114" media="(prefers-color-scheme: dark)" />
     <title>Index OS — Ruhiger Sprachtrainer</title>
     <meta name="description" content="Ruhiger Sprachtrainer für Englisch, Französisch &amp; interaktives Buchlesen (V2.4)" />
     <meta property="og:title" content="Index OS" />
@@ -19,130 +19,253 @@
     <link rel="icon" type="image/svg+xml" href="./icons/app-icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
     <link rel="stylesheet" href="./design-system.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="topbar-inner">
-        <button type="button" class="brand" id="brand-btn">
-          <span class="brand-logo" aria-hidden="true">
-            <svg class="lg-svg" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
-          </span>
-          <span class="brand-text">
-            <strong class="brand-title-index">INDEX</strong><span class="brand-title-os">OS</span>
-          </span>
-        </button>
-
-        <nav class="nav-tabs" aria-label="Hauptnavigation">
-          <button type="button" class="nav-tab active" data-tab="today">
-            <span class="nav-tab-icon" aria-hidden="true">
-              <svg class="lg-svg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </span>
-            <span class="nav-tab-label">Heute</span>
-            <span class="tab-pill hidden" id="loop-pill"></span>
-          </button>
-          <button type="button" class="nav-tab" data-tab="learn">
-            <span class="nav-tab-icon" aria-hidden="true">
-              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22z"/></svg>
-            </span>
-            <span class="nav-tab-label">Lernen</span>
-          </button>
-          <button type="button" class="nav-tab" data-tab="reader">
-            <span class="nav-tab-icon" aria-hidden="true">
-              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-            </span>
-            <span class="nav-tab-label">Reader</span>
-          </button>
-          <button type="button" class="nav-tab" data-tab="podcast">
-            <span class="nav-tab-icon" aria-hidden="true">
-              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-            </span>
-            <span class="nav-tab-label">Podcast</span>
-          </button>
-          <button type="button" class="nav-tab" data-tab="abitur">
-            <span class="nav-tab-icon" aria-hidden="true">
-              <svg class="lg-svg" viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>
-            </span>
-            <span class="nav-tab-label">Abitur</span>
-          </button>
-        </nav>
-
-        <div class="topbar-actions">
-          <button type="button" class="streak-chip" id="streak-chip" title="Lernserie &amp; Statistik anzeigen">
-            <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M12 2c.5 3.5-2.5 5.5-2.5 9a4.5 4.5 0 0 0 9 0c0-3.2-2-5.5-3.5-7.5-.3 1.8-1.3 2.8-2.5 2.5C13 4.5 12.6 3.1 12 2z"/></svg>
-            <span id="streak-count">0 Tage</span>
-            <span id="streak-status-label" class="streak-status-label"></span>
-          </button>
-
+    <div class="app-shell" id="app-shell">
+      <!-- Kompakte Mobil-Kopfzeile (nur <= 860px) -->
+      <header class="topbar mobile-topbar" id="mobile-topbar">
+        <div class="topbar-inner">
           <button
             type="button"
-            class="icon-btn"
-            id="ux-ai-chat-btn"
-            aria-label="Kontext-KI-Chat öffnen"
-            title="Schnellhilfe zur aktuellen Seite"
+            class="icon-btn sidebar-mobile-open-btn"
+            id="mobile-sidebar-open-btn"
+            aria-label="Menü öffnen"
+            aria-expanded="false"
+            title="Navigation öffnen"
           >
-            <svg class="lg-svg sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg class="lg-svg sm sidebar-menu-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <line class="menu-line menu-line-top" x1="4" y1="9" x2="20" y2="9"/>
+              <line class="menu-line menu-line-bottom" x1="4" y1="15" x2="20" y2="15"/>
+            </svg>
           </button>
+          <button type="button" class="mobile-brand-btn" id="mobile-brand-btn" aria-label="Startseite">
+            <span class="brand-text">
+              <strong class="brand-title-index">INDEX</strong><span class="brand-title-os">OS</span>
+            </span>
+          </button>
+          <div class="mobile-topbar-right">
+            <button
+              type="button"
+              class="ui-control mobile-world-switch"
+              id="mobile-world-toggle-btn"
+              title="Zwischen Vokabeln &amp; Grammatik wechseln"
+            >
+              <span class="mobile-world-dot" aria-hidden="true"></span>
+              <span id="mobile-world-toggle-label">Vokabeln</span>
+            </button>
+          </div>
+        </div>
+      </header>
 
+      <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+      <!-- Einklappbare linke Seitenleiste (Editorial Bento + Widget-Sync) -->
+      <aside class="app-sidebar" id="app-sidebar" aria-label="Hauptmenü">
+        <div class="sidebar-top">
+          <div class="sidebar-brand-row">
+            <button
+              type="button"
+              class="icon-btn sidebar-collapse-btn"
+              id="sidebar-collapse-btn"
+              aria-label="Seitenleiste ein- oder ausklappen"
+              aria-expanded="true"
+              title="Seitenleiste ein-/ausklappen"
+            >
+              <svg class="lg-svg sm sidebar-menu-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <line class="menu-line menu-line-top" x1="4" y1="9" x2="20" y2="9"/>
+                <line class="menu-line menu-line-bottom" x1="4" y1="15" x2="20" y2="15"/>
+              </svg>
+            </button>
+            <button type="button" class="brand" id="brand-btn" title="Startseite">
+              <span class="brand-text">
+                <strong class="brand-title-index">INDEX</strong><span class="brand-title-os">OS</span>
+              </span>
+            </button>
+          </div>
+
+          <!-- Stationärer Switch direkt unter INDEX OS — bleibt in Vokabeln & Grammatik an derselben Stelle -->
+          <div class="sidebar-world-switch-wrap">
+            <div id="root-mode-slider" class="root-mode-slider-mount"></div>
+          </div>
+        </div>
+
+        <div class="sidebar-body">
+          <div class="sidebar-section-label" id="sidebar-section-label">Vokabeln</div>
+
+          <nav class="nav-tabs sidebar-nav" id="vocab-sidebar-nav" aria-label="Hauptnavigation">
+            <button type="button" class="nav-tab active" data-tab="today" title="Heute">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              </span>
+              <span class="nav-tab-label">Heute</span>
+              <span class="tab-pill hidden" id="loop-pill"></span>
+            </button>
+            <button type="button" class="nav-tab" data-tab="learn" title="Lernen">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22z"/></svg>
+              </span>
+              <span class="nav-tab-label">Lernen</span>
+            </button>
+            <button type="button" class="nav-tab" data-tab="reader" title="Reader">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              </span>
+              <span class="nav-tab-label">Reader</span>
+            </button>
+            <button type="button" class="nav-tab" data-tab="podcast" title="Podcast">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              </span>
+              <span class="nav-tab-label">Podcast</span>
+            </button>
+            <button type="button" class="nav-tab" data-tab="abitur" title="Abitur">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>
+              </span>
+              <span class="nav-tab-label">Abitur</span>
+            </button>
+          </nav>
+
+          <!-- Grammatik-Menü an exakt derselben Position unter dem Switch -->
+          <nav class="sidebar-nav grammar-sidebar-nav hidden" id="grammar-sidebar-nav" aria-label="Grammatik-Navigation">
+            <button type="button" class="sidebar-nav-item active" data-grammar-section="home" title="Übersicht">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              </span>
+              <span class="nav-tab-label">Übersicht</span>
+            </button>
+            <button type="button" class="sidebar-nav-item" data-grammar-section="compass" title="Kompass">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              </span>
+              <span class="nav-tab-label">Kompass</span>
+            </button>
+            <button type="button" class="sidebar-nav-item" data-grammar-section="chapters" title="Kapitel">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              </span>
+              <span class="nav-tab-label">Kapitel</span>
+            </button>
+            <button type="button" class="sidebar-nav-item" data-grammar-section="quickcheck" title="2-Min.-Check">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="9" y1="2" x2="15" y2="2"/></svg>
+              </span>
+              <span class="nav-tab-label">2-Min.-Check</span>
+            </button>
+            <button type="button" class="sidebar-nav-item" data-grammar-section="overview" title="Baustellen">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><polyline points="14 7 21 7 21 14"/></svg>
+              </span>
+              <span class="nav-tab-label">Baustellen</span>
+            </button>
+            <button type="button" class="sidebar-nav-item" data-grammar-section="vault" title="Error Vault">
+              <span class="nav-tab-icon" aria-hidden="true">
+                <svg class="lg-svg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </span>
+              <span class="nav-tab-label">Error Vault</span>
+            </button>
+          </nav>
+
+          <!-- Ruhige Lernserie im Seitenmenü (ohne Flamme, 1:1 nach Index OS) -->
+          <div class="sidebar-widget-zone">
+            <button type="button" class="streak-chip sidebar-widget-card streak-nav-btn" id="streak-chip" title="Lernserie anzeigen">
+              <span class="streak-nav-title">Lernserie</span>
+              <span class="streak-nav-sub">
+                <strong id="streak-count">0 Tage</strong><span id="streak-status-label" class="streak-status-label">, heute noch offen</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sidebar-footer topbar-actions">
           <button
             type="button"
-            class="icon-btn"
+            class="sidebar-settings-btn"
             id="settings-btn"
             aria-label="Einstellungen &amp; Werkzeuge"
-            title="Einstellungen, Darstellung, Backup &amp; Sprachdienste"
+            title="Einstellungen, Widgets, Haptik &amp; Backup"
           >
-            <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-          </button>
-
-          <div id="root-mode-slider" class="root-mode-slider-mount"></div>
-        </div>
-      </div>
-    </header>
-
-    <main class="container">
-      <div id="root-view-vocab" class="root-view">
-      <div class="fs-top-bar" id="learning-fs-topbar" aria-label="Vollbild-Steuerung">
-        <div class="fs-grab-handle" id="fs-grab-handle" aria-hidden="true"></div>
-        <div class="fs-title-row">
-          <h2 class="fs-mode-title" id="fs-mode-title">Tagesrunde</h2>
-          <button type="button" class="icon-btn fs-close-btn" id="fs-close-btn" aria-label="Vollbild schließen" title="Vollbild beenden">
-            <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg class="lg-svg sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="sidebar-settings-label">Einstellungen</span>
           </button>
         </div>
-        <div class="fs-top-row">
-          <span class="fs-counter mono-metric" id="fs-progress-counter">0 von 0</span>
-          <div class="fs-progress-track">
-            <div class="fs-progress-fill" id="fs-progress-fill" style="width:0%"></div>
+      </aside>
+
+      <div class="app-main-wrap">
+        <button
+          type="button"
+          class="top-right-chat-btn"
+          id="ux-ai-chat-btn"
+          aria-label="Kurs-Chat öffnen"
+          title="Kurs-Chat öffnen (Strg+J)"
+        >
+          <svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </button>
+
+        <div class="vocab-focus-exit-bar" id="vocab-focus-exit-bar" role="region" aria-label="Vollbild-Steuerung">
+          <button type="button" class="vocab-focus-back-btn" id="vocab-focus-exit-btn" aria-label="Vollbild beenden und zur Übersicht zurückkehren" title="Vollbild beenden (Esc)">
+            <svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Übersicht</span>
+            <kbd class="kbd-only">Esc</kbd>
+          </button>
+          <span class="vocab-focus-exit-meta" id="vocab-focus-exit-meta">Tagesrunde</span>
+        </div>
+
+        <main class="container">
+          <div id="root-view-vocab" class="root-view">
+          <div class="fs-top-bar" id="learning-fs-topbar" aria-label="Vollbild-Steuerung">
+            <div class="fs-grab-handle" id="fs-grab-handle" aria-hidden="true"></div>
+            <div class="fs-title-row">
+              <h2 class="fs-mode-title" id="fs-mode-title">Tagesrunde</h2>
+              <button type="button" class="icon-btn fs-close-btn" id="fs-close-btn" aria-label="Vollbild schließen" title="Vollbild beenden">
+                <svg class="lg-svg sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <div class="fs-top-row">
+              <span class="fs-counter mono-metric" id="fs-progress-counter">0 von 0</span>
+              <div class="fs-progress-track">
+                <div class="fs-progress-fill" id="fs-progress-fill" style="width:0%"></div>
+              </div>
+              <span class="fs-pct mono-metric" id="fs-progress-pct">0%</span>
+            </div>
           </div>
-          <span class="fs-pct mono-metric" id="fs-progress-pct">0%</span>
-        </div>
-      </div>
 
-      <!-- ==================== SUB-NAVIGATION FOR MAIN TABS ==================== -->
-      <div class="subnav-shell hidden" id="subnav-today">
-        <div class="subnav-segment" role="tablist" aria-label="Heute Ansicht wählen">
-          <button type="button" class="subnav-btn active" data-subview="loop">Wiederholen (SRS)</button>
-          <button type="button" class="subnav-btn" data-subview="daily-classic">Neue Vokabeln</button>
-          <button type="button" class="subnav-btn" data-subview="triage">Schnell-Sortierung</button>
-        </div>
-      </div>
+          <!-- ==================== SUB-NAVIGATION FOR MAIN TABS ==================== -->
+          <div class="subnav-shell hidden" id="subnav-today">
+            <div class="subnav-segment" role="tablist" aria-label="Heute Ansicht wählen">
+              <button type="button" class="subnav-btn active" data-subview="loop">Tagesrunde</button>
+              <button type="button" class="subnav-btn" data-subview="daily-classic">Neue Vokabeln</button>
+              <button type="button" class="subnav-btn" data-subview="triage">Sortieren</button>
+            </div>
+            <button
+              type="button"
+              class="subnav-fullscreen-btn"
+              id="vocab-focus-btn"
+              aria-label="Vollbildmodus öffnen"
+              title="Vollbildmodus (F)"
+            >
+              <svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              <span>Vollbild</span>
+            </button>
+          </div>
 
-      <div class="subnav-shell hidden" id="subnav-learn">
-        <div class="subnav-segment" role="tablist" aria-label="Lernen Ansicht wählen">
-          <button type="button" class="subnav-btn" data-subview="triage">Sortieren</button>
-          <button type="button" class="subnav-btn active" data-subview="manager">Wortliste</button>
-          <button type="button" class="subnav-btn" data-subview="folders">Ordner</button>
-        </div>
-      </div>
+          <div class="subnav-shell hidden" id="subnav-learn">
+            <div class="subnav-segment" role="tablist" aria-label="Lernen Ansicht wählen">
+              <button type="button" class="subnav-btn active" data-subview="manager">Wortliste</button>
+              <button type="button" class="subnav-btn" data-subview="folders">Ordner</button>
+              <button type="button" class="subnav-btn" data-subview="triage">Sortieren</button>
+            </div>
+          </div>
 
-      <div class="subnav-shell hidden" id="subnav-abitur">
-        <div class="subnav-segment" role="tablist" aria-label="Abitur Ansicht wählen">
-          <button type="button" class="subnav-btn active" data-subview="abitur">Abitur</button>
-          <button type="button" class="subnav-btn" data-subview="daily-ash">Grammatik</button>
-          <button type="button" class="subnav-btn" data-subview="feed">Feed</button>
-        </div>
-      </div>
+          <div class="subnav-shell hidden" id="subnav-abitur">
+            <div class="subnav-segment" role="tablist" aria-label="Abitur Ansicht wählen">
+              <button type="button" class="subnav-btn active" data-subview="abitur">Aufgaben (15–25 Min.)</button>
+              <button type="button" class="subnav-btn" data-subview="daily-ash">Grammatik-Übung</button>
+              <button type="button" class="subnav-btn" data-subview="feed">Feed</button>
+            </div>
+          </div>
 
       <!-- ==================== TAB 1: TÄGLICHES TRAINING ==================== -->
       <section class="tab-view hidden" id="view-daily">
@@ -276,14 +399,14 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 2: SCHNELL-SORTIERUNG ==================== -->
+      <!-- ==================== TAB 2: SORTIEREN ==================== -->
       <section class="tab-view hidden" id="view-triage">
-        <div class="card panel">
+        <div class="card panel triage-compact-head">
           <div class="panel-header">
             <div>
-              <h1>Schnell-Sortierung</h1>
+              <h1>Sortieren</h1>
               <p class="muted">
-                Wische bekannte Wörter nach rechts, um sie als gekonnt abzulegen.
+                Bekannte Wörter nach rechts wischen, unbekannte nach links in deinen Lernstapel.
               </p>
             </div>
             <button type="button" class="btn btn-secondary btn-sm hidden" id="triage-undo-btn">
@@ -291,49 +414,46 @@
             </button>
           </div>
 
-          <div class="triage-filter-row">
-            <div class="chip-row" id="triage-level-chips"></div>
-            <div class="btn-row">
-              <select id="triage-folder-filter" class="select-sm" aria-label="Ordner in der Schnell-Sortierung filtern">
-                <option value="ALL">Alle Ordner</option>
-              </select>
-              <button type="button" class="link-btn" id="triage-preset-b2c1">B2/C1 (Abitur)</button>
-              <span class="muted">·</span>
-              <button type="button" class="link-btn" id="triage-preset-a1a2">A1/A2</button>
-              <span class="muted">·</span>
-              <button type="button" class="link-btn" id="triage-preset-b1b2">B1/B2</button>
-              <span class="muted">·</span>
-              <button type="button" class="link-btn" id="triage-preset-all">Alle</button>
-              <label class="checkbox-inline" style="margin-left:0.5rem;">
-                <input type="checkbox" id="triage-include-learning" />
-                <span>Auch „Am Lernen“ prüfen</span>
-              </label>
+          <div class="triage-inline-strip" aria-label="Sortier-Fortschritt">
+            <div class="triage-inline-stats">
+              <span class="triage-stat-pill">Lernen <strong class="text-amber" id="triage-stat-learning">0</strong></span>
+              <span class="triage-stat-pill">Offen <strong id="triage-stat-open"><span id="unseen-pill">0</span></strong></span>
+              <span class="triage-stat-pill">Gekonnt <strong class="text-emerald" id="triage-stat-mastered">0</strong></span>
             </div>
-          </div>
-          <div class="round-progress" style="margin-top:0.8rem;padding:0;">
-            <div class="round-progress-meta" style="margin-bottom:0.3rem;">
+            <div class="triage-inline-progress">
               <span class="muted" id="triage-progress-label">Sortiert: 0%</span>
-              <span class="muted" id="triage-progress-ratio">0 / 0 sortiert</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" id="triage-progress-fill"></div>
+              <span class="muted" id="triage-progress-ratio">0 / 0</span>
             </div>
           </div>
-        </div>
+          <div class="progress-track" style="margin-top:0.5rem;">
+            <div class="progress-fill" id="triage-progress-fill"></div>
+          </div>
 
-        <div class="triage-stats-grid">
-          <div class="stat-box">
-            <strong class="text-amber" id="triage-stat-learning">0</strong>
-            <span>Noch lernen</span>
-          </div>
-          <div class="stat-box">
-            <strong id="triage-stat-open"><span id="unseen-pill">0</span></strong>
-            <span>Offen im Stapel</span>
-          </div>
-          <div class="stat-box">
-            <strong class="text-emerald" id="triage-stat-mastered">0</strong>
-            <span>Gekonnt</span>
-          </div>
+          <details class="triage-filter-disclosure" id="triage-filter-disclosure">
+            <summary class="triage-filter-summary">
+              <span>Filter &amp; Niveaus</span>
+              <svg class="lg-svg sm disclosure-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="triage-filter-row">
+              <div class="chip-row" id="triage-level-chips"></div>
+              <div class="btn-row">
+                <select id="triage-folder-filter" class="select-sm" aria-label="Ordner beim Sortieren filtern">
+                  <option value="ALL">Alle Ordner</option>
+                </select>
+                <button type="button" class="link-btn" id="triage-preset-b2c1">B2/C1</button>
+                <span class="muted">·</span>
+                <button type="button" class="link-btn" id="triage-preset-a1a2">A1/A2</button>
+                <span class="muted">·</span>
+                <button type="button" class="link-btn" id="triage-preset-b1b2">B1/B2</button>
+                <span class="muted">·</span>
+                <button type="button" class="link-btn" id="triage-preset-all">Alle</button>
+                <label class="checkbox-inline" style="margin-left:0.5rem;">
+                  <input type="checkbox" id="triage-include-learning" />
+                  <span>Auch „Am Lernen“</span>
+                </label>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div id="triage-stage"></div>
@@ -383,47 +503,82 @@
         <div class="manager-clean-head">
           <div class="manager-head-row">
             <div>
-              <h1 style="margin:0;">Wortliste <span class="clean-word-meta">(<span id="total-pill">0</span> Einträge)</span></h1>
+              <h1 style="margin:0;">Wortliste <span class="clean-word-meta">(<span id="total-pill">0</span>)</span></h1>
               <p class="muted" id="manager-summary" style="margin:0.2rem 0 0;">
-                Alle aktiven Sprachen übersichtlich an einem Ort
+                Aktiver Wortschatz
               </p>
             </div>
-            <div class="btn-row">
+            <div class="btn-row manager-primary-actions">
               <button type="button" class="btn btn-primary btn-sm" id="open-add-word-btn">
                 + Vokabel
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="open-list-import-btn" title="CSV-, TSV- oder Quizlet-Liste importieren">
-                Liste importieren
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="open-deck-workshop-manager-btn" title="KI-Starter-Deck generieren oder Vokabelliste prüfen &amp; korrigieren">
-                KI-Deck &amp; Prüfer
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="random-word-btn" title="Zufallswort entdecken">
-                Zufall
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="export-json-btn">
-                JSON
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="export-csv-btn" title="Als CSV exportieren">
-                CSV
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm hide-on-phone" id="import-json-btn">
-                Import
-              </button>
+
+              <!-- Aufklappbares Import-Menü (JSON, CSV/TSV, KI-Deck) -->
+              <details class="action-dropdown" id="manager-import-dropdown">
+                <summary class="btn btn-secondary btn-sm action-dropdown-trigger">
+                  <span>Importieren</span>
+                  <svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                </summary>
+                <div class="action-dropdown-menu" role="menu">
+                  <button type="button" class="action-dropdown-item" id="import-json-btn" role="menuitem">
+                    <strong>JSON-Datei (.json)</strong>
+                    <small>Backup oder Export-Datei laden</small>
+                  </button>
+                  <button type="button" class="action-dropdown-item" id="open-list-import-btn" role="menuitem">
+                    <strong>CSV / TSV-Liste (.csv)</strong>
+                    <small>Tabellen, Quizlet oder Textlisten</small>
+                  </button>
+                  <button type="button" class="action-dropdown-item" id="open-deck-workshop-manager-btn" role="menuitem">
+                    <strong>KI-Deck &amp; Prüfer</strong>
+                    <small>Starter-Deck erstellen oder prüfen</small>
+                  </button>
+                </div>
+              </details>
+
+              <!-- Aufklappbares Export- & Werkzeug-Menü (JSON, CSV, Zufall) -->
+              <details class="action-dropdown" id="manager-export-dropdown">
+                <summary class="btn btn-secondary btn-sm action-dropdown-trigger">
+                  <span>Exportieren</span>
+                  <svg class="lg-svg sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                </summary>
+                <div class="action-dropdown-menu" role="menu">
+                  <button type="button" class="action-dropdown-item" id="export-json-btn" role="menuitem">
+                    <strong>Als JSON (.json)</strong>
+                    <small>Vollständiger Daten-Export</small>
+                  </button>
+                  <button type="button" class="action-dropdown-item" id="export-csv-btn" role="menuitem">
+                    <strong>Als CSV (.csv)</strong>
+                    <small>Für Excel, Numbers &amp; Anki</small>
+                  </button>
+                  <div class="action-dropdown-divider" role="separator"></div>
+                  <button type="button" class="action-dropdown-item" id="random-word-btn" role="menuitem">
+                    <strong>Zufallswort</strong>
+                    <small>Spontan ein Wort entdecken</small>
+                  </button>
+                  <button type="button" class="action-dropdown-item is-danger hidden" id="reset-mastered-btn" role="menuitem">
+                    <strong>Gekonnte zurücksetzen</strong>
+                    <small>Alle Mastered-Wörter neu starten</small>
+                  </button>
+                </div>
+              </details>
+
               <input type="file" id="import-json-file" accept=".json,application/json" class="hidden" />
-              <button type="button" class="btn btn-danger-soft btn-sm hidden" id="reset-mastered-btn">
-                Mastered zurücksetzen
-              </button>
             </div>
           </div>
 
-          <!-- Dynamische Sprach-Umschalter -->
-          <div class="lang-column-bar" id="manager-lang-tabs" role="tablist" aria-label="Sprache oder Spalten wählen">
-            <button type="button" class="lang-pill active" data-lang-mode="all">Alle Sprachen</button>
+          <!-- Dynamische Sprach-Umschalter + linksbündige, ausklappbare Niveaus -->
+          <div class="manager-meta-strip">
+            <div class="lang-column-bar" id="manager-lang-tabs" role="tablist" aria-label="Sprache oder Spalten wählen">
+              <button type="button" class="lang-pill active" data-lang-mode="all">Alle</button>
+            </div>
+            <details class="cefr-disclosure" id="cefr-disclosure">
+              <summary class="cefr-disclosure-trigger">
+                <span id="cefr-disclosure-label">Niveaus (A1–C2)</span>
+                <svg class="lg-svg sm disclosure-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </summary>
+              <div class="cefr-progress-grid compact cefr-stacked-panel" id="cefr-progress-grid"></div>
+            </details>
           </div>
-
-          <!-- CEFR Level Fortschrittsbalken (kompakt & schlicht) -->
-          <div class="cefr-progress-grid compact" id="cefr-progress-grid"></div>
 
           <!-- Formular: Neue Vokabel -->
           <form class="add-word-form hidden" id="add-word-form">
@@ -459,6 +614,9 @@
               placeholder="Bild-Metapher (optional)"
             />
             <div class="btn-row end">
+              <button type="button" class="btn btn-secondary btn-sm" id="add-word-ai-fill-btn">
+                Mit KI vervollständigen
+              </button>
               <button type="button" class="btn btn-secondary btn-sm" id="cancel-add-word-btn">
                 Abbrechen
               </button>
@@ -515,6 +673,15 @@
               Filter leeren
             </button>
             <div class="status-segment" id="manager-status-tabs"></div>
+            <select id="manager-status-select" class="select-sm" aria-label="Lernstufe filtern">
+              <option value="all">Alle Stufen</option>
+              <option value="new">○ Neu</option>
+              <option value="learning">◐ Am Lernen</option>
+              <option value="loop">↻ Daily Loop</option>
+              <option value="active">↻ Aktiv</option>
+              <option value="hard">! Schwierig</option>
+              <option value="mastered">✓ Gemeistert</option>
+            </select>
             <select id="manager-level-select" class="select-sm">
               <option value="ALL">Alle Levels</option>
               <option value="A1">A1</option>
@@ -542,26 +709,37 @@
         <div class="word-list" id="manager-word-list"></div>
       </section>
 
-      <!-- ==================== TAB 5: ABITUR-TRAINING (LISTENING · READING · MEDIATION) ==================== -->
+      <!-- ==================== TAB 5: ABITUR-TRAINING (15–25 MIN. SACHVERHALT & KLAUSUR) ==================== -->
       <section class="tab-view hidden" id="view-abitur">
-        <div class="card panel">
+        <div class="card panel abitur-focus-head">
           <div class="panel-header">
             <div>
-              <h1>Abitur-Prüfungstraining (B2/C1)</h1>
+              <div class="abitur-kicker-row">
+                <span class="abitur-duration-pill">15–25 Min.</span>
+                <span class="clean-word-meta">Gezielt starten · Kein täglicher Schnelltest</span>
+              </div>
+              <h1>Abitur &amp; Sachverhalts-Training</h1>
               <p class="muted">
-                Zentralabitur-getreues Hörverstehen (2 Durchläufe), Leseverstehen mit Zeilennummern &amp; Sprachmittlung (DE → EN)
+                Anspruchsvolle Aufgaben zu Sachverhalten (B2/C1) — starte gezielt eine Einheit, wenn du Zeit und Ruhe hast.
               </p>
             </div>
+            <div class="status-segment" id="abitur-section-tabs" role="tablist" aria-label="Abitur-Arbeitsbereich">
+              <button type="button" class="seg-btn active" data-abi-section="tasks">Aufgaben (15–25 Min.)</button>
+              <button type="button" class="seg-btn" data-abi-section="oral">Mündlich</button>
+              <button type="button" class="seg-btn" data-abi-section="upgrade">Ausdruck-Upgrade</button>
+            </div>
+          </div>
+          <div class="abitur-mode-bar" id="abitur-mode-bar">
             <div class="status-segment">
-              <button type="button" class="seg-btn active" data-abi-mode="listening">Listening (2×)</button>
-              <button type="button" class="seg-btn" data-abi-mode="reading">Reading</button>
-              <button type="button" class="seg-btn" data-abi-mode="mediation">Mediation</button>
+              <button type="button" class="seg-btn active" data-abi-mode="mediation">Sachverhalt &amp; Mediation</button>
+              <button type="button" class="seg-btn" data-abi-mode="reading">Reading &amp; Analyse</button>
+              <button type="button" class="seg-btn" data-abi-mode="listening">Listening (2×)</button>
             </div>
           </div>
         </div>
         <div id="abitur-stage"></div>
-        <div id="oral-exam-stage" style="margin-top:1.25rem;"></div>
-        <div id="word-upgrade-stage" style="margin-top:1.25rem;"></div>
+        <div id="oral-exam-stage" class="hidden" style="margin-top:1rem;"></div>
+        <div id="word-upgrade-stage" class="hidden" style="margin-top:1rem;"></div>
       </section>
 
       <!-- ==================== TAB 6: DOPAMIN AUDIO/VIDEO SWIPE-FEED ==================== -->
@@ -571,9 +749,17 @@
 
       <!-- ==================== TAB 7: TAGESRUNDE & VOKABEL-KALENDER ==================== -->
       <section class="tab-view hidden" id="view-loop">
-        <div id="exam-autopilot-stage" style="margin-bottom:1.25rem;"></div>
         <div id="loop-stage"></div>
-        <div id="vocab-calendar-stage" style="margin-top:1.25rem;"></div>
+        <details class="today-extras-disclosure" id="today-extras-disclosure">
+          <summary class="today-extras-summary">
+            <span>Kalender &amp; Lernverlauf</span>
+            <svg class="lg-svg sm disclosure-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </summary>
+          <div class="today-extras-body">
+            <div id="vocab-calendar-stage"></div>
+            <div id="exam-autopilot-stage" class="hidden"></div>
+          </div>
+        </details>
       </section>
 
       <!-- ==================== TAB 8: TTS VOKABEL-PODCAST STUDIO ==================== -->
@@ -586,14 +772,20 @@
         <div id="reader-stage"></div>
       </section>
 
+      <!-- ==================== TAB 10: LERNSERIE (INDEX OS VOLLSEITE) ==================== -->
+      <section class="tab-view hidden" id="view-streak" aria-label="Lernserie">
+        <div id="streak-page-stage"></div>
+      </section>
+
       <footer class="shortcuts-footer">
-        <span><kbd>Leertaste</kbd> Umdrehen / Spicken</span>
+        <span><kbd>Leertaste</kbd> / <kbd>Enter</kbd> Aufdecken</span>
+        <span><kbd>←</kbd> Schwer</span>
+        <span><kbd>↑</kbd> Einfach</span>
+        <span><kbd>→</kbd> Gut</span>
+        <span><kbd>↓</kbd> Nochmal</span>
+        <span><kbd>1</kbd>–<kbd>4</kbd> Bewerten</span>
+        <span><kbd>F</kbd> Fokus</span>
         <span><kbd>A</kbd> Wort</span>
-        <span><kbd>R</kbd> Beispielsatz</span>
-        <span><kbd>C</kbd> Kontext</span>
-        <span><kbd>I</kbd> Merkbild</span>
-        <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> Bewerten</span>
-        <span><kbd>←</kbd> <kbd>→</kbd> Sortieren</span>
         <span><kbd>Z</kbd> Rückgängig</span>
         <button type="button" class="link-btn" id="open-shortcuts-btn" title="Alle Tastenkürzel anzeigen">
           <kbd>?</kbd> Hilfe
@@ -608,7 +800,9 @@
           <div id="grammar-bottom-slider"></div>
         </nav>
       </section>
-    </main>
+        </main>
+      </div>
+    </div>
 
     <!-- ==================== MODAL: TASTENKÜRZEL-HILFE ==================== -->
     <div class="modal-backdrop hidden" id="shortcuts-modal" role="dialog" aria-modal="true">
@@ -624,17 +818,23 @@
         </div>
         <div class="modal-body">
           <div class="settings-section">
-            <h3>Tägliches Training</h3>
+            <h3>Tagesrunde &amp; Neue Vokabeln</h3>
             <div class="shortcut-list">
-              <div><kbd>Leertaste</kbd> <span>Karte umdrehen</span></div>
-              <div><kbd>A</kbd> <span>Englisches Wort vorlesen</span></div>
+              <div><kbd>Leertaste</kbd> / <kbd>Enter</kbd> <span>Karte aufdecken / umdrehen</span></div>
+              <div><kbd>→</kbd> oder <kbd>3</kbd> <span>Gut (normal gelernt)</span></div>
+              <div><kbd>←</kbd> oder <kbd>2</kbd> <span>Schwer (kurzes Intervall)</span></div>
+              <div><kbd>↑</kbd> oder <kbd>4</kbd> <span>Einfach (großer Sprung)</span></div>
+              <div><kbd>↓</kbd> oder <kbd>1</kbd> <span>Nochmal (kommt gleich wieder)</span></div>
+              <div><kbd>F</kbd> <span>Fokus-Modus (Vollbild-Lernbox) umschalten</span></div>
+              <div><kbd>B</kbd> <span>Beispielsatz &amp; Synonyme aus- oder einfahren</span></div>
+              <div id="shortcuts-tip-row"><kbd id="shortcuts-tip-key-kbd">T</kbd> <span>Buchstaben-Tipp (+1 Buchstabe auf Vorderseite)</span></div>
+              <div><kbd>A</kbd> <span>Wort vorlesen</span></div>
               <div><kbd>R</kbd> <span>Beispielsatz auf Rückseite vorlesen</span></div>
               <div><kbd>C</kbd> <span>Kontext-Lückentext auf Vorderseite ein-/ausblenden</span></div>
               <div><kbd>H</kbd> <span>Hör-Modus (Listening-First) umschalten</span></div>
               <div><kbd>D</kbd> <span>Lernrichtung EN → DE / DE → EN wechseln</span></div>
               <div><kbd>E</kbd> <span>Satz-Einsetz-Modus (Aktiv-Übung) umschalten</span></div>
               <div><kbd>I</kbd> <span>Visuelles Merkbild laden / neu würfeln</span></div>
-              <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <span>Nochmal · Schwer · Gut · Einfach</span></div>
             </div>
           </div>
           <div class="settings-section">
@@ -653,7 +853,8 @@
               <div><kbd>Shift+1</kbd> … <kbd>5</kbd> <span>Zwischen Training, Sortieren, Ordner, Wortliste &amp; Abitur wechseln</span></div>
               <div><kbd>S</kbd> <span>Lernstatistik &amp; CEFR-Dashboard öffnen</span></div>
               <div><kbd>/</kbd> <span>Direkt ins Suchfeld springen</span></div>
-              <div><kbd>Esc</kbd> <span>Suche leeren oder Fenster schließen</span></div>
+              <div><kbd>Strg/Cmd+J</kbd> <span>Kurs-Chat öffnen oder schließen</span></div>
+              <div><kbd>Esc</kbd> <span>Suche leeren, Fokus verlassen oder Fenster schließen</span></div>
               <div><kbd>?</kbd> <span>Diese Tastenkürzel-Hilfe öffnen/schließen</span></div>
             </div>
           </div>
@@ -677,6 +878,15 @@
         </div>
         <div class="modal-body" id="stats-modal-body"></div>
       </div>
+    </div>
+
+    <!-- ==================== VOKABEL-KONTEXTMENÜ (LONG-PRESS 400ms / RECHTSKLICK) ==================== -->
+    <div id="vocab-context-menu" class="vocab-menu" role="menu" aria-hidden="true">
+      <div id="vocab-menu-title" class="vocab-menu-header">Wort</div>
+      <button type="button" class="vocab-menu-btn" data-vocab-action="explain" role="menuitem">Im Kurs-Chat erklären</button>
+      <button type="button" class="vocab-menu-btn" data-vocab-action="example" role="menuitem">Beispielsatz generieren</button>
+      <button type="button" class="vocab-menu-btn" data-vocab-action="mnemonic" role="menuitem">Eselsbrücke</button>
+      <button type="button" class="vocab-menu-btn" data-vocab-action="copy" role="menuitem">Wort kopieren</button>
     </div>
 
     <div class="toast hidden" id="app-toast" role="status" aria-live="polite"></div>
@@ -850,6 +1060,51 @@
                     </div>
                     <span class="appearance-preview-pill" id="appearance-preview-pill">Gut</span>
                   </div>
+                </div>
+              </div>
+
+              <div class="appearance-group" id="settings-haptics-group">
+                <div class="appearance-group-head">
+                  <strong>Haptisches Feedback (Vibrationen)</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" id="test-haptics-btn">
+                    Testen
+                  </button>
+                </div>
+                <label class="toggle-row" style="margin-top:2px;">
+                  <span>
+                    <strong>Vibrationen bei Tastendruck</strong>
+                    <small>Spürbare haptische Rückmeldung beim Drücken von Buttons, Tabs und FSRS-Bewertungen.</small>
+                  </span>
+                  <input type="checkbox" id="setting-haptics-enabled" checked />
+                </label>
+                <div class="appearance-row" style="margin-top:6px;">
+                  <div class="appearance-row-label">
+                    <strong>Intensität</strong>
+                    <small>Auf Android-Geräten &amp; unterstützten Browsern</small>
+                  </div>
+                  <div class="haptics-level-group" id="haptics-level-group" role="radiogroup" aria-label="Vibrationsstärke wählen">
+                    <button type="button" class="haptics-seg-btn" data-haptic-level="off" role="radio" aria-checked="false">Aus</button>
+                    <button type="button" class="haptics-seg-btn active" data-haptic-level="soft" role="radio" aria-checked="true">Sanft</button>
+                    <button type="button" class="haptics-seg-btn" data-haptic-level="strong" role="radio" aria-checked="false">Deutlich</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="appearance-group" id="settings-visual-feedback-group">
+                <div class="appearance-group-head">
+                  <strong>Bearbeitungs- &amp; Kommentar-Modus</strong>
+                  <span class="mono-metric muted" style="font-size:11px;">Taste K</span>
+                </div>
+                <p class="muted" style="margin:0 0 8px;font-size:12.5px;">
+                  Klicke beliebige UI-Elemente an, notiere Änderungswünsche und exportiere alles als <code>feedback.md</code>.
+                </p>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary btn-sm" id="visual-feedback-btn" aria-label="Bearbeitungs- und Kommentar-Modus starten">
+                    Bearbeitungsmodus starten
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="export-visual-feedback-settings-btn">
+                    feedback.md exportieren
+                  </button>
                 </div>
               </div>
             </div>
@@ -1150,37 +1405,129 @@
                   Optimum (20) wiederherstellen
                 </button>
               </div>
-              <div class="key-grid" style="margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
-                <label class="input-group">
-                  <span style="font-size:12px;">Anspruchsvolle Neuwörter/Tag (B2–C2)</span>
-                  <input type="number" id="setting-new-challenging-quota" min="0" max="20" value="5" />
-                </label>
-                <label class="input-group">
-                  <span style="font-size:12px;">Leichte / Ableitbare/Tag (A2–B1)</span>
-                  <input type="number" id="setting-new-light-quota" min="0" max="20" value="3" />
-                </label>
+              <div class="fsrs-stepper-grid">
+                <div class="fsrs-stepper-item">
+                  <div class="fsrs-stepper-copy">
+                    <span class="fsrs-stepper-label">Anspruchsvoll / Tag</span>
+                    <span class="fsrs-stepper-sub">B2–C2 Neuwörter</span>
+                  </div>
+                  <div class="fsrs-stepper-control">
+                    <button type="button" class="fsrs-step-btn" data-step-target="setting-new-challenging-quota" data-step-delta="-1" aria-label="Anspruchsvolle Neuwörter verringern">−</button>
+                    <input type="number" class="fsrs-step-input" id="setting-new-challenging-quota" min="0" max="20" value="5" aria-label="Anspruchsvolle Neuwörter pro Tag" />
+                    <button type="button" class="fsrs-step-btn" data-step-target="setting-new-challenging-quota" data-step-delta="1" aria-label="Anspruchsvolle Neuwörter erhöhen">+</button>
+                  </div>
+                </div>
+                <div class="fsrs-stepper-item">
+                  <div class="fsrs-stepper-copy">
+                    <span class="fsrs-stepper-label">Leicht / Tag</span>
+                    <span class="fsrs-stepper-sub">A2–B1 Neuwörter</span>
+                  </div>
+                  <div class="fsrs-stepper-control">
+                    <button type="button" class="fsrs-step-btn" data-step-target="setting-new-light-quota" data-step-delta="-1" aria-label="Leichte Neuwörter verringern">−</button>
+                    <input type="number" class="fsrs-step-input" id="setting-new-light-quota" min="0" max="20" value="3" aria-label="Leichte Neuwörter pro Tag" />
+                    <button type="button" class="fsrs-step-btn" data-step-target="setting-new-light-quota" data-step-delta="1" aria-label="Leichte Neuwörter erhöhen">+</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="settings-section">
-              <h3>FSRS-6 Algorithmus &amp; Personalisierung</h3>
-              <div class="fsrs-opt-header">
-                <span>Lokal gesammelte Reviews (Schwelle: 500)</span>
-                <strong class="mono-metric" id="fsrs-opt-progress-text">0 / 500</strong>
+            <div class="settings-section fsrs-clean-section">
+              <div class="fsrs-section-head">
+                <h3>FSRS-6 Personalisierung</h3>
+                <p class="muted">Erinnerungsziel, Zeitbudget und Tastenkürzel.</p>
               </div>
-              <div class="fsrs-opt-track">
-                <div class="fsrs-opt-fill" id="fsrs-opt-progress-fill" style="width:0%"></div>
+
+              <div class="fsrs-retention-grid">
+                <div class="fsrs-retention-tile">
+                  <div class="fsrs-retention-top">
+                    <div>
+                      <span class="fsrs-retention-name">Passiv · Erkennen</span>
+                      <span class="fsrs-retention-hint">Längere Intervalle</span>
+                    </div>
+                    <div class="fsrs-stepper-control is-percent">
+                      <button type="button" class="fsrs-step-btn" data-step-target="setting-fsrs-passive-retention" data-step-delta="-1" aria-label="Passiv-Retention verringern">−</button>
+                      <input type="number" class="fsrs-step-input" id="setting-fsrs-passive-retention" min="80" max="95" step="1" value="85" aria-label="Ziel-Retention Passiv in Prozent" />
+                      <span class="fsrs-step-unit" aria-hidden="true">%</span>
+                      <button type="button" class="fsrs-step-btn" data-step-target="setting-fsrs-passive-retention" data-step-delta="1" aria-label="Passiv-Retention erhöhen">+</button>
+                    </div>
+                  </div>
+                  <input type="range" class="range-slider fsrs-retention-range" id="setting-fsrs-passive-retention-slider" min="80" max="95" step="1" value="85" aria-label="Ziel-Retention Passiv Regler" />
+                </div>
+
+                <div class="fsrs-retention-tile">
+                  <div class="fsrs-retention-top">
+                    <div>
+                      <span class="fsrs-retention-name">Aktiv · Abrufen</span>
+                      <span class="fsrs-retention-hint">Engere Wiederholung</span>
+                    </div>
+                    <div class="fsrs-stepper-control is-percent">
+                      <button type="button" class="fsrs-step-btn" data-step-target="setting-fsrs-active-retention" data-step-delta="-1" aria-label="Aktiv-Retention verringern">−</button>
+                      <input type="number" class="fsrs-step-input" id="setting-fsrs-active-retention" min="82" max="96" step="1" value="92" aria-label="Ziel-Retention Aktiv in Prozent" />
+                      <span class="fsrs-step-unit" aria-hidden="true">%</span>
+                      <button type="button" class="fsrs-step-btn" data-step-target="setting-fsrs-active-retention" data-step-delta="1" aria-label="Aktiv-Retention erhöhen">+</button>
+                    </div>
+                  </div>
+                  <input type="range" class="range-slider fsrs-retention-range" id="setting-fsrs-active-retention-slider" min="82" max="96" step="1" value="92" aria-label="Ziel-Retention Aktiv Regler" />
+                </div>
               </div>
-              <p class="muted" id="fsrs-opt-status-text" style="margin:8px 0 0;">
-                Aktuell aktiv: Offizielle FSRS-6 Standard-Gewichte (Same-Day-Review aktiv). Noch 500 Reviews bis zur lokalen Anpassung der 21 Parameter (w₀–w₂₀).
-              </p>
-              <div class="btn-row mt-8">
-                <button type="button" class="btn btn-secondary btn-sm" id="fsrs-opt-run-btn" disabled>
-                  Parameter lokal optimieren
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm hidden" id="fsrs-opt-reset-btn">
-                  Standard-Gewichte wiederherstellen
-                </button>
+
+              <div class="fsrs-setting-row">
+                <label class="fsrs-row-label" for="setting-daily-time-budget">
+                  <span>Tageszeit-Budget</span>
+                  <small>Bremst neue Wörter bei Stau automatisch</small>
+                </label>
+                <select id="setting-daily-time-budget" class="fsrs-row-select">
+                  <option value="0">Aus (ab 25 Fälligen)</option>
+                  <option value="10">10 Min. / Tag</option>
+                  <option value="15">15 Min. / Tag</option>
+                  <option value="20">20 Min. / Tag</option>
+                  <option value="30">30 Min. / Tag</option>
+                </select>
+              </div>
+
+              <div class="fsrs-setting-row tip-shortcut-setting">
+                <div class="tip-shortcut-head">
+                  <div>
+                    <span class="tip-shortcut-title">Taste für Buchstaben-Tipp</span>
+                    <small class="muted" id="setting-tip-shortcut-hint">Deckt auf der Karten-Vorderseite +1 Buchstaben auf.</small>
+                  </div>
+                  <kbd class="tip-shortcut-kbd-preview" id="setting-tip-shortcut-kbd">T</kbd>
+                </div>
+                <div class="tip-shortcut-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="setting-tip-shortcut-btn">
+                    Taste wählen
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="setting-tip-shortcut-reset-btn">
+                    Standard (T)
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="setting-tip-shortcut-clear-btn">
+                    Aus
+                  </button>
+                </div>
+              </div>
+
+              <div class="fsrs-opt-block">
+                <div class="fsrs-opt-header">
+                  <span>Eigene Parameter (ab 500 Reviews)</span>
+                  <strong class="mono-metric" id="fsrs-opt-progress-text">0 / 500</strong>
+                </div>
+                <div class="fsrs-opt-track">
+                  <div class="fsrs-opt-fill" id="fsrs-opt-progress-fill" style="width:0%"></div>
+                </div>
+                <p class="muted fsrs-opt-note" id="fsrs-opt-status-text">
+                  Standard-Gewichte aktiv · noch 500 Reviews bis zur Anpassung.
+                </p>
+                <p class="muted fsrs-revlog-meta" id="fsrs-revlog-meta">
+                  0 Reviews archiviert · bereit
+                </p>
+                <div class="btn-row mt-8">
+                  <button type="button" class="btn btn-secondary btn-sm" id="fsrs-opt-run-btn" disabled>
+                    Lokal optimieren
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm hidden" id="fsrs-opt-reset-btn">
+                    Standard wiederherstellen
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1206,6 +1553,30 @@
 
           <!-- SEITE 3: KI & STIMME -->
           <div class="settings-tab-page hidden" id="settings-page-ai" data-settings-page="ai">
+            <div class="settings-section" id="settings-ai-context-section">
+              <div class="widget-section-head">
+                <h3>Kurs-Chat &amp; Eigenes Kontextfenster</h3>
+                <span class="widget-status-inline" id="setting-ai-context-vocab-meta">Lernvokabeln aktiv</span>
+              </div>
+              <p class="muted" style="margin:0 0 8px;">
+                Fester Lernkontext für Kurs-Chat, Live-Sprache und eigene Podcasts (wird nur hier in den Einstellungen gepflegt).
+              </p>
+              <label class="input-group">
+                <textarea
+                  id="setting-ai-custom-context"
+                  rows="3"
+                  placeholder="z. B. Fokus auf B2-Konnektoren, Subjonctif, Abitur-Debatten oder bestimmte Eselsbrücken …"
+                  autocorrect="on"
+                  spellcheck="true"
+                  writingsuggestions="true"
+                ></textarea>
+              </label>
+              <div class="btn-row" style="justify-content:flex-end;gap:8px;margin-top:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="setting-ai-custom-context-clear">Leeren</button>
+                <button type="button" class="btn btn-primary btn-sm" id="setting-ai-custom-context-save">Kontext speichern</button>
+              </div>
+            </div>
+
             <div class="settings-section">
               <h3>Stimmen-Auswahl je Lernbereich</h3>
               <p class="muted" style="margin:0 0 10px;">
@@ -1328,11 +1699,11 @@
 
           <!-- SEITE 4: WIDGETS & BACKUP -->
           <div class="settings-tab-page hidden" id="settings-page-widgets" data-settings-page="widgets">
-            <div class="settings-section" id="settings-widget-glass-section">
-              <h3>App-Icon &amp; Widget-Glas (Live)</h3>
-              <p class="muted" style="margin:0 0 10px;">
-                Wähle zwischen drei klaren Adaptive-Icons (oben) und den drei klassischen Liquid-Glass-Designs (unten) sowie Transparenz und Helligkeit für beide Home-Screen-Widgets.
-              </p>
+            <div class="settings-section widget-clean-section" id="settings-widget-glass-section">
+              <div class="widget-section-head">
+                <h3>App-Icon</h3>
+                <span class="widget-status-inline" id="app-icon-launcher-status">Klares Glas</span>
+              </div>
 
               <div class="widget-icon-variant-grid" id="widget-icon-variant-group" role="radiogroup" aria-label="App-Icon Variante wählen">
                 <button type="button" class="widget-icon-option" data-icon-variant="4" role="radio" aria-checked="false">
@@ -1366,55 +1737,102 @@
                   <span class="icon-lock-pill hidden" data-icon-lock="3">Pro</span>
                 </button>
               </div>
-              <div class="btn-row mt-8" style="flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+              <div class="widget-apply-row">
                 <button type="button" class="btn btn-secondary btn-sm hidden" id="apply-app-icon-now-btn">
-                  App-Icon jetzt übernehmen
+                  Icon übernehmen
                 </button>
-                <span class="clean-word-meta" id="app-icon-launcher-status">Standard-Icon aktiv</span>
+              </div>
+
+              <div class="widget-sub-divider"></div>
+              <div class="widget-section-head">
+                <h3>Widget-Stil</h3>
+              </div>
+
+              <label class="widget-dynamic-toggle-row" for="setting-widget-dynamic-wallpaper">
+                <span class="widget-dynamic-toggle-copy">
+                  <strong>Material You</strong>
+                  <span class="muted">Wallpaper-Farbe automatisch übernehmen</span>
+                </span>
+                <input type="checkbox" id="setting-widget-dynamic-wallpaper" />
+              </label>
+
+              <div class="widget-glass-tone-group" id="widget-glass-tone-group" role="radiogroup" aria-label="Widget-Farbton wählen">
+                <button type="button" class="widget-tone-btn" data-widget-tone="paper" role="radio" aria-checked="false">Papier</button>
+                <button type="button" class="widget-tone-btn" data-widget-tone="mist" role="radio" aria-checked="false">Nebel</button>
+                <button type="button" class="widget-tone-btn active" data-widget-tone="obsidian" role="radio" aria-checked="true">Obsidian</button>
               </div>
 
               <div class="widget-glass-target-tabs" id="widget-glass-target-tabs" role="tablist" aria-label="Widget auswählen">
                 <button type="button" class="widget-target-tab active" data-widget-target="large" role="tab" aria-selected="true">
-                  Großes Widget
+                  Vokabel-Widgets
                 </button>
                 <button type="button" class="widget-target-tab" data-widget-target="small" role="tab" aria-selected="false">
-                  Kleines Streak-Widget
+                  1×1 Streak
                 </button>
               </div>
 
               <div class="widget-glass-sliders">
                 <label class="widget-glass-slider-row">
-                  <span>Gesamt-Transparenz</span>
-                  <input type="range" id="setting-widget-opacity" class="range-slider" min="0" max="100" step="1" value="72" />
-                  <span class="mono-metric" id="setting-widget-opacity-val">72%</span>
+                  <span>Transparenz</span>
+                  <input type="range" id="setting-widget-opacity" class="range-slider" min="0" max="100" step="1" value="84" />
+                  <span class="mono-metric" id="setting-widget-opacity-val">84%</span>
                 </label>
                 <label class="widget-glass-slider-row">
-                  <span>Weiß (0–100 %)</span>
+                  <span>Helligkeit</span>
                   <input type="range" id="setting-widget-white-alpha" class="range-slider" min="0" max="100" step="1" value="14" />
                   <span class="mono-metric" id="setting-widget-white-alpha-val">14%</span>
                 </label>
                 <label class="widget-glass-slider-row">
-                  <span>Schwarz / Grau (0–100 %)</span>
+                  <span>Tiefe</span>
                   <input type="range" id="setting-widget-black-alpha" class="range-slider" min="0" max="100" step="1" value="72" />
                   <span class="mono-metric" id="setting-widget-black-alpha-val">72%</span>
                 </label>
               </div>
 
-              <div class="widget-glass-live-preview" id="widget-glass-live-preview" aria-label="Live-Vorschau für Icon und Widgets">
-                <div class="wgp-icon-tile">
-                  <img id="preview-app-icon-img" src="assets/icon-variants/variant-1.jpg" alt="Vocabeln App-Icon" />
+              <div class="widget-glass-live-preview widget-bento-preview" id="widget-glass-live-preview" aria-label="Live-Vorschau für App-Icon und alle 4 Android-Widgets">
+                <div class="wgp-preview-row-top">
+                  <div class="wgp-tile-wrap">
+                    <span class="wgp-size-tag mono-metric">Icon</span>
+                    <div class="wgp-icon-tile">
+                      <img id="preview-app-icon-img" src="assets/icon-variants/variant-1.jpg" alt="Vocabeln App-Icon" />
+                    </div>
+                  </div>
+                  <div class="wgp-tile-wrap">
+                    <span class="wgp-size-tag mono-metric">1×1 Streak</span>
+                    <div class="wgp-widget-streak" id="preview-streak-widget" style="position:relative;">
+                      <svg id="preview-streak-flame" viewBox="0 0 24 24" width="12" height="12" style="position:absolute;top:5px;right:5px;fill:#F59E0B;" aria-hidden="true">
+                        <path d="M13.5 2.2s.7 3.1-1.1 5.2c-1 1.2-2.2 1.8-2.2 1.8s.5-2-.8-3.5C7.3 7.7 5.5 10.5 5.5 13.6 5.5 17.7 8.4 21 12 21s6.5-3.3 6.5-7.4c0-4.3-2.7-8.7-5-11.4z" />
+                      </svg>
+                      <span class="wgp-streak-num">7</span>
+                      <span class="wgp-streak-lbl">TAGE</span>
+                    </div>
+                  </div>
+                  <div class="wgp-tile-wrap wgp-tile-deck">
+                    <span class="wgp-size-tag mono-metric">2×2 Wort-Deck</span>
+                    <div class="wgp-widget-deck" id="preview-deck-widget">
+                      <div class="wgp-meta">1/12 · 1× Weiter · 2× Zurück</div>
+                      <div class="wgp-word wgp-word-serif">coherent</div>
+                      <div class="wgp-sub">schlüssig, zusammenhängend</div>
+                    </div>
+                  </div>
                 </div>
-                <div class="wgp-widget-large" id="preview-large-widget">
-                  <div class="wgp-meta">Heute 12/20 · 7T</div>
-                  <div class="wgp-word">coherent</div>
-                  <div class="wgp-sub">kohärent · C2 → B1</div>
-                </div>
-                <div class="wgp-widget-streak" id="preview-streak-widget" style="position:relative;">
-                  <svg id="preview-streak-flame" viewBox="0 0 24 24" width="12" height="12" style="position:absolute;top:5px;right:5px;fill:#F59E0B;" aria-hidden="true">
-                    <path d="M13.5 2.2s.7 3.1-1.1 5.2c-1 1.2-2.2 1.8-2.2 1.8s.5-2-.8-3.5C7.3 7.7 5.5 10.5 5.5 13.6 5.5 17.7 8.4 21 12 21s6.5-3.3 6.5-7.4c0-4.3-2.7-8.7-5-11.4z" />
-                  </svg>
-                  <span class="wgp-streak-num">7</span>
-                  <span class="wgp-streak-lbl">TAGE</span>
+                <div class="wgp-preview-row-bottom">
+                  <div class="wgp-tile-wrap">
+                    <span class="wgp-size-tag mono-metric">4×2 Scroll-Liste</span>
+                    <div class="wgp-widget-list" id="preview-list-widget">
+                      <div class="wgp-list-row"><strong>coherent</strong><span>schlüssig</span></div>
+                      <div class="wgp-list-row"><strong>nuanced</strong><span>differenziert</span></div>
+                      <div class="wgp-list-row"><strong>pragmatic</strong><span>pragmatisch</span></div>
+                    </div>
+                  </div>
+                  <div class="wgp-tile-wrap">
+                    <span class="wgp-size-tag mono-metric">4×3 Dashboard</span>
+                    <div class="wgp-widget-large" id="preview-large-widget">
+                      <div class="wgp-meta">Heute 12/20 · 7T Serie</div>
+                      <div class="wgp-word wgp-word-serif">coherent</div>
+                      <div class="wgp-sub">kohärent · + Scroll-Wortliste</div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1636,8 +2054,15 @@
 
           <div id="ed-review-log-box" class="ed-review-log-box hidden mt-8"></div>
 
+          <div class="ed-ai-quickbar">
+            <span class="muted">Nur das Wort eintippen und automatisch ausfüllen lassen (Übersetzung, IPA, Beispiel &amp; Eselsbrücke):</span>
+            <button type="button" class="btn btn-primary btn-sm" id="ed-ai-autofill-btn">Mit KI vervollständigen</button>
+          </div>
+
           <div class="modal-footer" style="padding:0.9rem 0 0;margin-top:0.85rem;">
-            <button type="button" class="btn btn-danger-soft btn-sm hidden" id="ed-delete-word-btn">Vokabel löschen</button>
+            <div class="btn-row">
+              <button type="button" class="btn btn-danger-soft btn-sm hidden" id="ed-delete-word-btn">Vokabel löschen</button>
+            </div>
             <div class="btn-row">
               <button type="button" class="btn btn-secondary" id="cancel-vocab-editor-btn">Abbrechen</button>
               <button type="submit" class="btn btn-primary">Speichern</button>

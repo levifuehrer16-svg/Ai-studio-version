@@ -23,6 +23,21 @@ import {
   BUILTIN_LANGUAGES,
   getLanguageMeta as registryGetLanguageMeta,
 } from './languages/registry.js';
+import { lemmatizeWord } from './lemma-service.js';
+import {
+  READER_AUDIO_MODES,
+  READER_AUDIO_MODE_LABELS,
+  clampReaderSpeed,
+  stepReaderSpeed,
+  formatReaderSpeed,
+  computeShadowingPauseMs,
+  splitParagraphIntoSentences,
+  shouldShowChoiceGloss,
+  recordReaderWordTap,
+  buildGlossChoiceOptions,
+  analyzeChapterCoverage,
+  buildChapterBridgeSummary,
+} from './reader-research.js';
 
 export const BOOK_READER_STORAGE_KEY = 'vocabeln_book_reader_v1';
 const READER_MEDIA_DB_NAME = 'vocabeln_reader_media_v1';
@@ -309,6 +324,13 @@ export function lookupLocalDictionary(surfaceWord, language = 'en', dict = new M
 
   const direct = dict.get(key);
   if (direct) return direct;
+
+  // UPG-L6: Gemeinsames Grundformen-Modul (inkl. unregelmäßiger Formen wie ran -> run, fait -> faire)
+  const lemma = lemmatizeWord(key, language);
+  if (lemma && lemma !== key) {
+    const lemmaHit = dict.get(lemma);
+    if (lemmaHit) return lemmaHit;
+  }
 
   const candidates = [];
   if (language === 'en') {
@@ -881,6 +903,9 @@ function createDefaultStore() {
     glossMode: 1, // 0 = Pur, 1 = Fokus (max 3-5 Wörter/Seite), 2 = Interlinear (Null-Verschiebung)
     maxHighlightsPerPage: 4,
     promptTargetLang: 'de',
+    audioRate: 0.95,
+    audioPauseMode: 'off', // 'off' | 'short' | 'medium' | 'auto'
+    audioMode: READER_AUDIO_MODES.READ_LISTEN, // 'read_listen' | 'audiobook' | 'silent_dbltap'
     lessons: createSampleLessons(),
   };
 }
@@ -1010,6 +1035,15 @@ export function createBookReaderController({
   let isManualFillBusy = false;
   let isAiAnalyzeBusy = false;
   let pdfUpgradeMode = false;
+  let currentSentenceIdx = 0;
+  let activePageSentences = [];
+  let audioJumpTargetIdx = null;
+  let audioPauseTimer = null;
+  let showAudiobookTextPeek = false;
+  let showWarmupDrawer = false;
+  let warmupStepIdx = 0;
+  let showBridgeDrawer = false;
+  let bridgeRevealedIds = new Set();
 
   function loadStore() {
     try {
@@ -1017,7 +1051,15 @@ export function createBookReaderController({
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.lessons) && parsed.lessons.length > 0) {
-          return { ...createDefaultStore(), ...parsed };
+          return {
+            ...createDefaultStore(),
+            ...parsed,
+            audioRate: clampReaderSpeed(parsed.audioRate ?? 0.95),
+            audioPauseMode: parsed.audioPauseMode || 'off',
+            audioMode: Object.values(READER_AUDIO_MODES).includes(parsed.audioMode)
+              ? parsed.audioMode
+              : READER_AUDIO_MODES.READ_LISTEN,
+          };
         }
       }
     } catch {
@@ -1184,9 +1226,9 @@ export function createBookReaderController({
     return card;
   }
 
-  function renderLatexToInteractiveHtml(latexSrc, lesson, pageId, plainFallback) {
+  function renderLatexToInteractiveHtml(latexSrc, lesson, pageId, plainFallback, pageSentencesOut = []) {
     let src = String(latexSrc || '').trim();
-    if (!src) return renderPlainTextToInteractiveHtml(plainFallback, lesson, pageId);
+    if (!src) return renderPlainTextToInteractiveHtml(plainFallback, lesson, pageId, pageSentencesOut);
 
     const latexGlossMap = new Map();
     src = src.replace(/\\gloss\{([^}]+)\}\{([^}]+)\}/g, (_, word, gloss) => {
@@ -1228,20 +1270,21 @@ export function createBookReaderController({
           .replace(/\\textbf\{([^}]+)\}/g, '$1')
           .replace(/\\emph\{([^}]+)\}/g, '$1')
           .replace(/\\textit\{([^}]+)\}/g, '$1');
-        return `<p class="br-para">${tokenizeParagraphHtml(cleaned, lesson, chosen, dict, latexGlossMap, manualSet)}</p>`;
+        return `<p class="br-para">${tokenizeParagraphHtml(cleaned, lesson, chosen, dict, latexGlossMap, manualSet, pageSentencesOut)}</p>`;
       })
       .join('');
   }
 
-  function renderPlainTextToInteractiveHtml(text, lesson, pageId) {
+  function renderPlainTextToInteractiveHtml(text, lesson, pageId, pageSentencesOut = []) {
     const { chosen, dict, manualSet } = selectUltraLeanHighlights(text, lesson, pageId);
     const paras = String(text || '').split(/\n{2,}|\r?\n/).filter((p) => p.trim());
-    return paras.map((p) => `<p class="br-para">${tokenizeParagraphHtml(p, lesson, chosen, dict, null, manualSet)}</p>`).join('');
+    return paras
+      .map((p) => `<p class="br-para">${tokenizeParagraphHtml(p, lesson, chosen, dict, null, manualSet, pageSentencesOut)}</p>`)
+      .join('');
   }
 
-  function tokenizeParagraphHtml(paragraph, lesson, chosenSet, dict, extraGlossMap, manualSet = new Set()) {
-    const parts = String(paragraph || '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu) || [];
-    let wordsSinceLastGloss = 99;
+  function tokenizeSentenceTokensHtml(sentence, lesson, chosenSet, dict, extraGlossMap, manualSet, stateRef) {
+    const parts = String(sentence || '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu) || [];
 
     return parts
       .map((part) => {
@@ -1257,22 +1300,35 @@ export function createBookReaderController({
         const shortGloss = cleanShortGloss(rawGloss);
 
         if (store.glossMode === 2 && isHighlighted && shortGloss) {
-          const emitGloss = isManual || wordsSinceLastGloss >= 2;
+          const emitGloss = isManual || stateRef.wordsSinceLastGloss >= 2;
           if (emitGloss) {
-            wordsSinceLastGloss = 0;
+            stateRef.wordsSinceLastGloss = 0;
             return `<span class="br-word underlined interlinear" data-word="${escapeHtml(part)}" data-key="${escapeHtml(key)}" data-gloss="${escapeHtml(shortGloss)}" data-manual="${isManual ? '1' : '0'}">${escapeHtml(part)}</span>`;
           }
-          wordsSinceLastGloss += 1;
+          stateRef.wordsSinceLastGloss += 1;
           return `<span class="br-word underlined" data-word="${escapeHtml(part)}" data-key="${escapeHtml(key)}">${escapeHtml(part)}</span>`;
         }
 
-        wordsSinceLastGloss += 1;
+        stateRef.wordsSinceLastGloss += 1;
         if (isHighlighted) {
           return `<span class="br-word underlined" data-word="${escapeHtml(part)}" data-key="${escapeHtml(key)}"${shortGloss ? ` data-gloss="${escapeHtml(shortGloss)}"` : ''}>${escapeHtml(part)}</span>`;
         }
         return `<span class="br-word" data-word="${escapeHtml(part)}" data-key="${escapeHtml(key)}">${escapeHtml(part)}</span>`;
       })
       .join('');
+  }
+
+  function tokenizeParagraphHtml(paragraph, lesson, chosenSet, dict, extraGlossMap, manualSet = new Set(), pageSentencesOut = []) {
+    const sentences = splitParagraphIntoSentences(paragraph);
+    const stateRef = { wordsSinceLastGloss: 99 };
+    return sentences
+      .map((sent) => {
+        const sentIdx = pageSentencesOut.length;
+        pageSentencesOut.push(sent);
+        const inner = tokenizeSentenceTokensHtml(sent, lesson, chosenSet, dict, extraGlossMap, manualSet, stateRef);
+        return `<span class="br-sent" data-sent-idx="${sentIdx}">${inner}</span>`;
+      })
+      .join(' ');
   }
 
   /**
@@ -1990,12 +2046,36 @@ export function createBookReaderController({
           };
 
     const needLiveTranslation = forceAi || isMissingOrPlaceholderTranslation(card.translation);
+    // UPG-L1: Ab dem 2. Antippen derselben Grundform kurze 3-Optionen-Auswahlblase (+ 1-Klick „Direkt zeigen“)
+    let choiceQuiz = null;
+    if (!forceAi) {
+      const tapInfo = recordReaderWordTap(lesson, surface, lesson.language);
+      saveStore();
+      if (!needLiveTranslation && shouldShowChoiceGloss(tapInfo.tapCount)) {
+        const opts = buildGlossChoiceOptions({
+          correctTranslation: card.translation,
+          wordKey: key,
+          lessonCards: lesson.cards || {},
+          dictValues: Array.from(dict.values()),
+        });
+        if (opts.length >= 2) {
+          choiceQuiz = {
+            options: opts,
+            tapCount: tapInfo.tapCount,
+            wrongIndices: [],
+            revealed: false,
+          };
+        }
+      }
+    }
+
     activePopover = {
       wordKey: key,
       card,
       loading: needLiveTranslation,
       editing: false,
       wordEl,
+      choiceQuiz,
     };
 
     onContextChanged?.({
@@ -2044,23 +2124,68 @@ export function createBookReaderController({
         : cards
             .map(
               (c) => `
-          <div class="clean-word-row" style="padding:0.5rem 0.15rem;">
-            <div class="clean-word-top">
-              <div>
-                <strong>${escapeHtml(c.word)}</strong>
-                <span class="muted" style="font-size:0.84rem;"> · ${escapeHtml(c.translation)}</span>
-                ${renderCrossMiniBadgeHtml(c.word, c.language || lesson.language, { compact: true })}
-              </div>
-              <div class="clean-word-actions">
-                <button type="button" class="glass-icon-btn br-card-loop-btn" data-key="${escapeHtml(normWord(c.word))}">${SVG.loop}<span>+ Loop</span></button>
-              </div>
+          <div class="br-saved-row" data-card-key="${escapeHtml(normWord(c.word))}" tabindex="0">
+            <div class="br-saved-row-main">
+              <strong class="br-saved-word">${escapeHtml(c.word)}</strong>
+              <span class="br-saved-trans">${escapeHtml(c.translation)}</span>
+              ${renderCrossMiniBadgeHtml(c.word, c.language || lesson.language, { compact: true })}
+            </div>
+            <div class="br-saved-row-actions">
+              <button type="button" class="vocab-ghost-icon br-card-speak-btn" data-key="${escapeHtml(normWord(c.word))}" title="Vorlesen" aria-label="Vorlesen">${SVG.audio}</button>
+              <button type="button" class="vocab-ghost-loop br-card-loop-btn" data-key="${escapeHtml(normWord(c.word))}">${SVG.loop}<span>+ Loop</span></button>
             </div>
           </div>
         `
             )
             .join('');
+
+    listWrap.querySelectorAll('.br-saved-row').forEach((row) => {
+      let pressTimer = null;
+      const toggleRow = () => {
+        const wasOpen = row.classList.contains('is-actions-open');
+        listWrap.querySelectorAll('.br-saved-row.is-actions-open').forEach((r) => r.classList.remove('is-actions-open'));
+        if (!wasOpen) row.classList.add('is-actions-open');
+      };
+      row.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          toggleRow();
+        }, 400);
+      });
+      const cancelPress = () => {
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+      row.addEventListener('pointerup', cancelPress);
+      row.addEventListener('pointercancel', cancelPress);
+      row.addEventListener('pointerleave', cancelPress);
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        toggleRow();
+      });
+    });
+
+    listWrap.querySelectorAll('.br-card-speak-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const c = lesson.cards?.[btn.dataset.key];
+        if (!c) return;
+        const langMeta = getLanguageMeta(c.language || lesson.language, lesson.customLanguageName);
+        void speakSegmentWithCascade(c.word, {
+          lang: langMeta.ttsLang,
+          rate: 0.94,
+          voiceId: getSelectedVoiceId(),
+          settings: getSettings?.() || {},
+        }).catch(() => {});
+      });
+    });
+
     listWrap.querySelectorAll('.br-card-loop-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const c = lesson.cards?.[btn.dataset.key];
         if (c) onAddWordToLoop?.(c);
       });
@@ -2075,9 +2200,10 @@ export function createBookReaderController({
       layer.innerHTML = '';
       return;
     }
-    const { card, wordKey, loading, editing } = activePopover;
+    const { card, wordKey, loading, editing, choiceQuiz } = activePopover;
     const lesson = getActiveLesson();
     const langMeta = getLanguageMeta(card.language || lesson.language, lesson.customLanguageName);
+    const showChoicePrompt = Boolean(choiceQuiz && !choiceQuiz.revealed && !loading && !editing);
 
     layer.innerHTML = `
       <div class="br-popover-backdrop" id="br-popover-backdrop"></div>
@@ -2097,15 +2223,32 @@ export function createBookReaderController({
             : editing
               ? `
             <form class="br-popover-edit-form" id="br-pop-edit-form">
-              <input type="text" id="br-pop-edit-trans" value="${escapeHtml(card.translation)}" placeholder="Deutsche Übersetzung" required />
-              <input type="text" id="br-pop-edit-ctx" value="${escapeHtml(card.contextMeaning || '')}" placeholder="Kontextbedeutung / Notiz" />
+              <input type="text" id="br-pop-edit-trans" value="${escapeHtml(card.translation)}" placeholder="Deutsche Übersetzung" autocomplete="on" autocorrect="on" spellcheck="true" writingsuggestions="true" required />
+              <input type="text" id="br-pop-edit-ctx" value="${escapeHtml(card.contextMeaning || '')}" placeholder="Kontextbedeutung / Notiz" autocomplete="on" autocorrect="on" spellcheck="true" writingsuggestions="true" />
               <div class="btn-row">
                 <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="br-pop-edit-cancel">Abbrechen</button>
               </div>
             </form>
           `
-              : `
+              : showChoicePrompt
+                ? `
+            <div class="br-choice-box" id="br-choice-box">
+              <div class="br-choice-kicker">${choiceQuiz.tapCount}. Mal angetippt — welche Bedeutung passt?</div>
+              <div class="br-choice-options">
+                ${choiceQuiz.options
+                  .map((opt, idx) => {
+                    const isWrong = (choiceQuiz.wrongIndices || []).includes(idx);
+                    return `<button type="button" class="ui-control br-choice-opt-btn ${isWrong ? 'is-wrong' : ''}" data-choice-idx="${idx}" ${isWrong ? 'disabled' : ''}>${escapeHtml(opt.label)}</button>`;
+                  })
+                  .join('')}
+              </div>
+              <div class="br-choice-footer">
+                <button type="button" class="ui-control br-choice-bypass-btn" id="br-choice-bypass-btn">Direkt zeigen</button>
+              </div>
+            </div>
+          `
+                : `
             <div class="br-popover-trans">${escapeHtml(card.translation || 'Noch keine Übersetzung')}</div>
             <div style="margin-top:0.25rem;">${renderCrossMiniBadgeHtml(card.word, langMeta.code, { compact: false })}</div>
             ${card.contextMeaning ? `<p class="br-popover-ctx">${escapeHtml(card.contextMeaning)}</p>` : ''}
@@ -2127,6 +2270,29 @@ export function createBookReaderController({
 
     layer.querySelector('#br-popover-backdrop')?.addEventListener('click', closePopover);
     layer.querySelector('#br-pop-close')?.addEventListener('click', closePopover);
+    layer.querySelector('#br-choice-bypass-btn')?.addEventListener('click', () => {
+      if (!activePopover?.choiceQuiz) return;
+      activePopover.choiceQuiz.revealed = true;
+      renderPopover();
+    });
+    layer.querySelectorAll('.br-choice-opt-btn').forEach((optBtn) => {
+      optBtn.addEventListener('click', () => {
+        if (!activePopover?.choiceQuiz) return;
+        const idx = Number(optBtn.dataset.choiceIdx);
+        const picked = activePopover.choiceQuiz.options[idx];
+        if (!picked) return;
+        if (picked.isCorrect) {
+          activePopover.choiceQuiz.revealed = true;
+          showToast?.(`Richtig erkannt: ${card.word}`);
+          renderPopover();
+        } else {
+          if (!activePopover.choiceQuiz.wrongIndices.includes(idx)) {
+            activePopover.choiceQuiz.wrongIndices.push(idx);
+          }
+          renderPopover();
+        }
+      });
+    });
     if (popoverEscHandler) window.removeEventListener('keydown', popoverEscHandler);
     popoverEscHandler = (ev) => {
       if (ev.key === 'Escape') closePopover();
@@ -2201,47 +2367,178 @@ export function createBookReaderController({
     });
   }
 
+  function clearSentenceHighlight() {
+    hostEl?.querySelectorAll('#br-text-canvas .br-sent.is-speaking').forEach((el) => {
+      el.classList.remove('is-speaking');
+    });
+  }
+
+  function highlightActiveSentence(sentIdx) {
+    clearSentenceHighlight();
+    const target = hostEl?.querySelector(`#br-text-canvas .br-sent[data-sent-idx="${sentIdx}"]`);
+    if (target) {
+      target.classList.add('is-speaking');
+      const isEink = typeof document !== 'undefined' && document.documentElement?.getAttribute('data-theme') === 'eink';
+      try {
+        target.scrollIntoView({ behavior: isEink ? 'auto' : 'smooth', block: 'nearest' });
+      } catch {
+        // ignore in headless envs
+      }
+    }
+    const abTextEl = hostEl?.querySelector('#br-audiobook-sentence');
+    if (abTextEl && activePageSentences[sentIdx]) {
+      abTextEl.textContent = activePageSentences[sentIdx];
+    }
+    const abProgEl = hostEl?.querySelector('#br-audiobook-progress');
+    if (abProgEl && activePageSentences.length) {
+      abProgEl.textContent = `Satz ${sentIdx + 1} / ${activePageSentences.length}`;
+    }
+  }
+
+  function clearAudioPauseTimer() {
+    if (audioPauseTimer) {
+      clearTimeout(audioPauseTimer);
+      audioPauseTimer = null;
+    }
+  }
+
   function stopAudio() {
     streamToken += 1;
     isStreamingAudio = false;
+    audioJumpTargetIdx = null;
+    clearAudioPauseTimer();
     stopEngineAudio();
+    clearSentenceHighlight();
     const btn = hostEl?.querySelector('#br-stream-audio-btn');
     if (btn) btn.innerHTML = `${SVG.audio} <span>Seite vorlesen</span>`;
+    const abPlayBtn = hostEl?.querySelector('#br-audiobook-play-btn');
+    if (abPlayBtn) abPlayBtn.innerHTML = `${SVG.audio} <span>Hörbuch starten</span>`;
   }
 
-  async function togglePageAudioStream(lesson, page) {
-    if (isStreamingAudio) {
+  async function speakSingleSentence(lesson, page, sentIdx) {
+    const sentences = activePageSentences.length
+      ? activePageSentences
+      : splitParagraphIntoSentences((page.text || page.latex || '').replace(/\\[a-zA-Z]+\*?\{([^}]*)\}/g, '$1'));
+    const text = sentences[sentIdx];
+    if (!text) return;
+    stopAudio();
+    const myToken = ++streamToken;
+    currentSentenceIdx = sentIdx;
+    highlightActiveSentence(sentIdx);
+    const langMeta = getLanguageMeta(lesson.language, lesson.customLanguageName);
+    const rate = clampReaderSpeed(store.audioRate);
+    const statusEl = hostEl?.querySelector('#br-audio-status');
+    if (statusEl) {
+      statusEl.textContent = `Satz ${sentIdx + 1}/${sentences.length} · ${formatReaderSpeed(rate)} · ${langMeta.label}`;
+    }
+    await speakSegmentWithCascade(text, {
+      lang: langMeta.ttsLang,
+      rate,
+      voiceId: getSelectedVoiceId(),
+      lessonId: lesson.id,
+      blockId: `${page.id}_s${sentIdx}`,
+      settings: getSettings?.() || {},
+    });
+    if (myToken === streamToken) {
+      clearSentenceHighlight();
+      if (statusEl) statusEl.textContent = `Bereit · ${formatReaderSpeed(rate)}`;
+    }
+  }
+
+  async function togglePageAudioStream(lesson, page, { startIdx = null } = {}) {
+    if (isStreamingAudio && startIdx === null) {
       stopAudio();
       return;
     }
-    const text = (page.text || page.latex || '').replace(/\\[a-zA-Z]+\*?\{([^}]*)\}/g, '$1').trim();
-    if (!text) return;
+    const sentences = activePageSentences.length
+      ? activePageSentences
+      : splitParagraphIntoSentences((page.text || page.latex || '').replace(/\\[a-zA-Z]+\*?\{([^}]*)\}/g, '$1'));
+    if (!sentences.length) return;
+
+    if (isStreamingAudio) stopAudio();
     isStreamingAudio = true;
+    audioJumpTargetIdx = null;
     const myToken = ++streamToken;
     const btn = hostEl?.querySelector('#br-stream-audio-btn');
     if (btn) btn.innerHTML = `${SVG.stop} <span>Stopp</span>`;
-    const langMeta = getLanguageMeta(lesson.language, lesson.customLanguageName);
+    const abPlayBtn = hostEl?.querySelector('#br-audiobook-play-btn');
+    if (abPlayBtn) abPlayBtn.innerHTML = `${SVG.stop} <span>Pause / Stopp</span>`;
 
-    await streamTextBySentences(text, {
-      lang: langMeta.ttsLang,
-      rate: 0.95,
-      voiceId: getSelectedVoiceId(),
-      lessonId: lesson.id,
-      blockId: page.id,
-      settings: getSettings?.() || {},
-      shouldContinue: () => myToken === streamToken && isStreamingAudio,
-      onSentenceStart: (idx, total) => {
-        const statusEl = hostEl?.querySelector('#br-audio-status');
-        if (statusEl) statusEl.textContent = `Satz ${idx + 1}/${total} · ${langMeta.label} (${getSelectedVoiceId()})`;
-      },
-    });
+    const langMeta = getLanguageMeta(lesson.language, lesson.customLanguageName);
+    let idx = startIdx !== null
+      ? Math.max(0, Math.min(sentences.length - 1, startIdx))
+      : Math.max(0, Math.min(sentences.length - 1, currentSentenceIdx));
+
+    while (idx < sentences.length && myToken === streamToken && isStreamingAudio) {
+      currentSentenceIdx = idx;
+      const rate = clampReaderSpeed(store.audioRate);
+      highlightActiveSentence(idx);
+      const statusEl = hostEl?.querySelector('#br-audio-status');
+      if (statusEl) {
+        statusEl.textContent = `Satz ${idx + 1}/${sentences.length} · ${formatReaderSpeed(rate)} · ${langMeta.label}`;
+      }
+
+      await speakSegmentWithCascade(sentences[idx], {
+        lang: langMeta.ttsLang,
+        rate,
+        voiceId: getSelectedVoiceId(),
+        lessonId: lesson.id,
+        blockId: `${page.id}_s${idx}`,
+        settings: getSettings?.() || {},
+      });
+
+      if (myToken !== streamToken || !isStreamingAudio) break;
+
+      if (audioJumpTargetIdx !== null) {
+        idx = Math.max(0, Math.min(sentences.length - 1, audioJumpTargetIdx));
+        audioJumpTargetIdx = null;
+        continue;
+      }
+
+      // UPG-L4: Optionale Nachsprech-Pause (Shadowing) nach jedem Satz
+      const pauseMs = computeShadowingPauseMs(sentences[idx], store.audioPauseMode);
+      if (pauseMs > 0 && idx + 1 < sentences.length) {
+        if (statusEl) {
+          statusEl.textContent = `Nachsprechen (${(pauseMs / 1000).toFixed(1).replace('.', ',')} s) · Satz ${idx + 1}/${sentences.length}`;
+        }
+        await new Promise((resolve) => {
+          audioPauseTimer = setTimeout(() => {
+            audioPauseTimer = null;
+            resolve();
+          }, pauseMs);
+        });
+        if (myToken !== streamToken || !isStreamingAudio) break;
+        if (audioJumpTargetIdx !== null) {
+          idx = Math.max(0, Math.min(sentences.length - 1, audioJumpTargetIdx));
+          audioJumpTargetIdx = null;
+          continue;
+        }
+      }
+
+      idx += 1;
+    }
 
     if (myToken === streamToken) {
       isStreamingAudio = false;
+      currentSentenceIdx = 0;
+      clearSentenceHighlight();
       const statusEl = hostEl?.querySelector('#br-audio-status');
-      if (statusEl) statusEl.textContent = `Audio in IndexedDB gecacht`;
+      if (statusEl) statusEl.textContent = `Audio gecacht · ${formatReaderSpeed(store.audioRate)}`;
       if (btn) btn.innerHTML = `${SVG.audio} <span>Seite vorlesen</span>`;
+      if (abPlayBtn) abPlayBtn.innerHTML = `${SVG.audio} <span>Hörbuch starten</span>`;
     }
+  }
+
+  function jumpBackOneSentence(lesson, page) {
+    const target = Math.max(0, currentSentenceIdx - 1);
+    currentSentenceIdx = target;
+    if (isStreamingAudio) {
+      audioJumpTargetIdx = target;
+      clearAudioPauseTimer();
+      stopEngineAudio();
+      return;
+    }
+    speakSingleSentence(lesson, page, target);
   }
 
   function formatChapterStats(text) {
@@ -2268,12 +2565,32 @@ export function createBookReaderController({
       summary: (page.text || page.latex || '').slice(0, 500),
     });
 
+    const pageSentences = [];
     const renderedBody = page.latex
-      ? renderLatexToInteractiveHtml(page.latex, lesson, page.id, page.text)
-      : renderPlainTextToInteractiveHtml(page.text, lesson, page.id);
+      ? renderLatexToInteractiveHtml(page.latex, lesson, page.id, page.text, pageSentences)
+      : renderPlainTextToInteractiveHtml(page.text, lesson, page.id, pageSentences);
+    activePageSentences = pageSentences;
+    if (currentSentenceIdx >= activePageSentences.length) currentSentenceIdx = 0;
+
+    // UPG-L2: Kapitel-Abdeckung (95–98 %-Ziel) & freiwilliges 3-Min.-Aufwärmen
+    const chapterCoverage = analyzeChapterCoverage({
+      pages: lesson.pages,
+      language: lesson.language,
+      dictMap: buildDictionaryIndex(lesson.language),
+      userProgress: getUserProgress?.() || {},
+      lessonCards: lesson.cards || {},
+    });
+    if (warmupStepIdx >= chapterCoverage.unknownKeywords.length) warmupStepIdx = 0;
+
+    // UPG-L3: Freiwillige 90-Sek.-Kapitel-Brücke (NUR auf der letzten Seite des Kapitels!)
+    const isLastPageOfChapter = pageIdx === lesson.pages.length - 1;
+    const chapterBridge = isLastPageOfChapter ? buildChapterBridgeSummary({ lesson, maxWords: 5 }) : null;
 
     const modeLabels = ['0 · Pur (nur Long-Press)', '1 · Fokus (max. 3–5/Seite)', '2 · Interlinear (Glossar)'];
     const pdfImg = pdfPreviewDataUrls[page.id];
+    const audioRate = clampReaderSpeed(store.audioRate);
+    const isAudiobookMode = store.audioMode === READER_AUDIO_MODES.AUDIOBOOK;
+    const isSilentDblTapMode = store.audioMode === READER_AUDIO_MODES.SILENT_DBLTAP;
 
     container.innerHTML = `
       <div class="br-shell">
@@ -2329,9 +2646,36 @@ export function createBookReaderController({
             </div>
 
             <div class="btn-row" style="margin-left:auto;">
-              <button type="button" class="glass-pill-btn" id="br-stream-audio-btn">${SVG.audio} <span>Seite vorlesen</span></button>
-              <span class="clean-word-meta" id="br-audio-status">Stimme: ${escapeHtml(getSelectedVoiceId())}</span>
+              <button type="button" class="glass-pill-btn" id="br-stream-audio-btn">${isStreamingAudio ? `${SVG.stop} <span>Stopp</span>` : `${SVG.audio} <span>Seite vorlesen</span>`}</button>
+              <span class="clean-word-meta" id="br-audio-status">Stimme: ${escapeHtml(getSelectedVoiceId())} · ${escapeHtml(formatReaderSpeed(audioRate))}</span>
             </div>
+          </div>
+
+          <!-- UPG-L4: Fein-Audio-Leiste (0,75×–1,50×, -1 Satz, Nachsprech-Pause, 3 Modi) -->
+          <div class="br-audio-controls" id="br-audio-controls">
+            <div class="br-audio-ctrl-group" role="group" aria-label="Vorlese-Tempo">
+              <button type="button" class="ui-control br-speed-btn" id="br-speed-down" title="Langsamer (−0,05×)">−</button>
+              <span class="br-speed-readout" id="br-speed-label">${escapeHtml(formatReaderSpeed(audioRate))}</span>
+              <button type="button" class="ui-control br-speed-btn" id="br-speed-up" title="Schneller (+0,05×)">+</button>
+            </div>
+            <button type="button" class="ui-control br-audio-jump-btn" id="br-audio-prev-sent" title="Einen Satz zurückspringen">−1 Satz</button>
+            <label class="br-audio-select-wrap">
+              <span>Nachsprech-Pause</span>
+              <select id="br-pause-mode" class="select-sm" aria-label="Nachsprech-Pause nach jedem Satz">
+                <option value="off" ${store.audioPauseMode === 'off' ? 'selected' : ''}>Aus</option>
+                <option value="short" ${store.audioPauseMode === 'short' ? 'selected' : ''}>1,5 s</option>
+                <option value="medium" ${store.audioPauseMode === 'medium' ? 'selected' : ''}>3 s</option>
+                <option value="auto" ${store.audioPauseMode === 'auto' ? 'selected' : ''}>Auto</option>
+              </select>
+            </label>
+            <label class="br-audio-select-wrap">
+              <span>Hör-Modus</span>
+              <select id="br-audio-mode" class="select-sm" aria-label="Vorlese-Modus">
+                <option value="${READER_AUDIO_MODES.READ_LISTEN}" ${store.audioMode === READER_AUDIO_MODES.READ_LISTEN ? 'selected' : ''}>${escapeHtml(READER_AUDIO_MODE_LABELS.read_listen)}</option>
+                <option value="${READER_AUDIO_MODES.AUDIOBOOK}" ${store.audioMode === READER_AUDIO_MODES.AUDIOBOOK ? 'selected' : ''}>${escapeHtml(READER_AUDIO_MODE_LABELS.audiobook)}</option>
+                <option value="${READER_AUDIO_MODES.SILENT_DBLTAP}" ${store.audioMode === READER_AUDIO_MODES.SILENT_DBLTAP ? 'selected' : ''}>${escapeHtml(READER_AUDIO_MODE_LABELS.silent_dbltap)}</option>
+              </select>
+            </label>
           </div>
         </div>
 
@@ -2434,6 +2778,16 @@ export function createBookReaderController({
               <span class="lang-code-tag ${langMeta.code === 'fr' ? 'fr' : ''}">${escapeHtml(langMeta.code.toUpperCase())}</span>
               <strong>${escapeHtml(lesson.title)}</strong>
               <span class="clean-word-meta">${escapeHtml(page.label)}</span>
+              ${
+                chapterCoverage.totalTokens > 0
+                  ? `<span class="br-coverage-chip ${chapterCoverage.needsWarmup ? 'is-warmup-ready' : 'is-comfortable'}" id="br-coverage-chip" title="Persönliche Wort-Abdeckung in diesem Kapitel (Ziel: 95–98 %)">Abdeckung ~${chapterCoverage.coveragePct.toFixed(0)} %</span>`
+                  : ''
+              }
+              ${
+                chapterCoverage.needsWarmup
+                  ? `<button type="button" class="ui-control br-warmup-trigger-btn" id="br-warmup-toggle-btn">${showWarmupDrawer ? 'Aufwärmen schließen' : `3-Min.-Aufwärmen (${chapterCoverage.unknownKeywords.length})`}</button>`
+                  : ''
+              }
             </div>
             <div class="btn-row" style="flex-wrap:wrap;">
               <button type="button" class="glass-pill-btn" id="br-ai-analyze-page-btn" ${isAiAnalyzeBusy ? 'disabled' : ''} title="Seite / Foto mit KI analysieren (Vokabeln & Notizen, urheberrechts-sicher)">
@@ -2448,6 +2802,38 @@ export function createBookReaderController({
             </div>
           </div>
 
+          ${
+            showWarmupDrawer && chapterCoverage.unknownKeywords.length > 0
+              ? (() => {
+                  const kw = chapterCoverage.unknownKeywords[warmupStepIdx] || chapterCoverage.unknownKeywords[0];
+                  return `
+            <section class="br-warmup-drawer" id="br-warmup-drawer" aria-label="Freiwilliges 3-Minuten-Aufwärmen">
+              <div class="br-warmup-head">
+                <div>
+                  <span class="br-warmup-kicker">Freiwilliges 3-Min.-Aufwärmen · Schlüsselwort ${warmupStepIdx + 1} von ${chapterCoverage.unknownKeywords.length}</span>
+                  <div class="br-warmup-word-row">
+                    <strong>${escapeHtml(kw.word)}</strong>
+                    <span class="clean-word-meta">${escapeHtml(kw.level)} · ${kw.count}× im Kapitel</span>
+                  </div>
+                </div>
+                <button type="button" class="glass-icon-btn" id="br-warmup-close-btn" aria-label="Aufwärmen schließen">✕</button>
+              </div>
+              <div class="br-warmup-trans">${escapeHtml(kw.translation || 'Im Text antippen für Live-Übersetzung')}</div>
+              ${kw.contextSentence ? `<p class="br-warmup-ctx">„${escapeHtml(kw.contextSentence)}“</p>` : ''}
+              <div class="br-warmup-actions">
+                <button type="button" class="ui-control" id="br-warmup-speak-btn">${SVG.audio} <span>Anhören</span></button>
+                <button type="button" class="ui-control" id="br-warmup-add-btn">${SVG.loop} <span>+ Tagesrunde</span></button>
+                <div class="br-warmup-nav">
+                  <button type="button" class="ui-control" id="br-warmup-prev-btn" ${warmupStepIdx <= 0 ? 'disabled' : ''}>‹ Zurück</button>
+                  <button type="button" class="ui-control" id="br-warmup-next-btn" ${warmupStepIdx >= chapterCoverage.unknownKeywords.length - 1 ? 'disabled' : ''}>Weiter ›</button>
+                </div>
+              </div>
+            </section>
+          `;
+                })()
+              : ''
+          }
+
           <div id="br-pdf-preview-wrap" class="br-pdf-preview ${pdfImg ? '' : 'hidden'}">
             ${pdfImg ? `<img src="${pdfImg}" alt="${escapeHtml(page.label)}" />` : ''}
           </div>
@@ -2458,13 +2844,93 @@ export function createBookReaderController({
               : ''
           }
 
-          <div class="br-text-canvas ${store.glossMode === 2 ? 'interlinear-spacing' : ''}" id="br-text-canvas">
+          ${
+            isAudiobookMode
+              ? `
+            <section class="br-audiobook-panel" id="br-audiobook-panel" aria-label="Reines Hörbuch">
+              <div class="br-audiobook-head">
+                <span class="br-audiobook-kicker">Reines Hörbuch · ${escapeHtml(formatReaderSpeed(audioRate))}</span>
+                <span class="clean-word-meta" id="br-audiobook-progress">Satz ${Math.min(currentSentenceIdx + 1, Math.max(1, activePageSentences.length))} / ${Math.max(1, activePageSentences.length)}</span>
+              </div>
+              <p class="br-audiobook-sentence" id="br-audiobook-sentence">${escapeHtml(activePageSentences[currentSentenceIdx] || 'Tippe auf „Hörbuch starten“, um diese Seite frei zuzuhören.')}</p>
+              <div class="br-audiobook-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="br-audiobook-play-btn">${isStreamingAudio ? `${SVG.stop} <span>Pause / Stopp</span>` : `${SVG.audio} <span>Hörbuch starten</span>`}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="br-audiobook-prev-sent">−1 Satz</button>
+                <button type="button" class="ui-control" id="br-audiobook-peek-btn">${showAudiobookTextPeek ? 'Text ausblenden' : 'Text kurz einblenden'}</button>
+              </div>
+            </section>
+          `
+              : ''
+          }
+
+          <div class="br-text-canvas ${store.glossMode === 2 ? 'interlinear-spacing' : ''} ${isAudiobookMode && !showAudiobookTextPeek ? 'hidden' : ''} ${isSilentDblTapMode ? 'is-dbltap-audio' : ''}" id="br-text-canvas">
             ${renderedBody}
           </div>
 
           <div class="br-hint-footer muted">
-            Tipp: Ein <strong>Klick</strong> auf unterstrichene Wörter übersetzt &amp; öffnet die Karte · <strong>400 ms lang drücken</strong> auf jedes beliebige Wort erstellt sofort eine Live-Flashcard · <strong>3× schnell tippen</strong> überall öffnet den Screenshot-KI-Chat.
+            ${
+              isSilentDblTapMode
+                ? '<strong>Still + Doppeltipp-Audio:</strong> Tippe doppelt auf einen beliebigen Satz zum Vorlesen · Ein <strong>Klick</strong> auf markierte Wörter öffnet die Karte.'
+                : 'Tipp: Ein <strong>Klick</strong> auf unterstrichene Wörter übersetzt &amp; öffnet die Karte · <strong>400 ms lang drücken</strong> erstellt eine Live-Flashcard · Ab dem 2. Antippen erscheint eine kurze 3-Optionen-Auswahl.'
+            }
           </div>
+
+          ${
+            isLastPageOfChapter && chapterBridge?.hasContent
+              ? `
+            <section class="br-chapter-bridge" id="br-chapter-bridge" aria-label="Freiwillige 90-Sekunden-Kapitel-Brücke">
+              <div class="br-bridge-head">
+                <div>
+                  <span class="br-bridge-kicker">Kapitelende · Freiwillig (ca. 90 Sek.)</span>
+                  <h3 class="br-bridge-title">Kurze Kapitel-Brücke</h3>
+                </div>
+                <button type="button" class="ui-control" id="br-bridge-toggle-btn">${showBridgeDrawer ? 'Einklappen' : 'Öffnen'}</button>
+              </div>
+              ${
+                showBridgeDrawer
+                  ? `
+                <div class="br-bridge-body">
+                  ${
+                    chapterBridge.words.length > 0
+                      ? `
+                    <div class="br-bridge-words">
+                      ${chapterBridge.words
+                        .map((bw) => {
+                          const isRev = bridgeRevealedIds.has(bw.id);
+                          return `
+                        <div class="br-bridge-word-item">
+                          <div class="br-bridge-word-top">
+                            <strong>${escapeHtml(bw.word)}</strong>
+                            <div class="br-bridge-word-actions">
+                              <button type="button" class="ui-control br-bridge-reveal-btn" data-bridge-id="${escapeHtml(bw.id)}">${isRev ? escapeHtml(bw.translation) : 'Bedeutung prüfen'}</button>
+                              <button type="button" class="ui-control br-bridge-loop-btn" data-bridge-word="${escapeHtml(normWord(bw.word))}">${SVG.loop} <span>+ Tagesrunde</span></button>
+                            </div>
+                          </div>
+                          ${bw.originalSentence ? `<p class="br-bridge-sent">„${escapeHtml(bw.originalSentence)}“</p>` : ''}
+                        </div>
+                      `;
+                        })
+                        .join('')}
+                    </div>
+                  `
+                      : '<p class="muted" style="margin:0 0 0.6rem;font-size:0.84rem;">Tippe im Kapitel Wörter an, um sie hier am Kapitelende im Originalsatz zu festigen.</p>'
+                  }
+                  <div class="br-bridge-reflection-box">
+                    <label for="br-bridge-reflection" class="br-bridge-prompt">${escapeHtml(chapterBridge.comprehensionPrompt)}</label>
+                    <textarea id="br-bridge-reflection" class="br-bridge-textarea" rows="2" placeholder="1–2 eigene Sätze (optional)…" autocomplete="on" autocorrect="on" spellcheck="true" writingsuggestions="true">${escapeHtml(lesson.chapterReflection || '')}</textarea>
+                    <div class="br-bridge-footer-actions">
+                      <button type="button" class="btn btn-primary btn-sm" id="br-bridge-save-btn">Notiz merken</button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="br-bridge-skip-btn">Überspringen</button>
+                    </div>
+                  </div>
+                </div>
+              `
+                  : ''
+              }
+            </section>
+          `
+              : ''
+          }
         </article>
 
         <!-- Saved Cards in This Lesson -->
@@ -2542,6 +3008,11 @@ export function createBookReaderController({
       stopAudio();
       store.activeLessonId = e.target.value;
       store.activePageIdx = 0;
+      currentSentenceIdx = 0;
+      showWarmupDrawer = false;
+      warmupStepIdx = 0;
+      showBridgeDrawer = false;
+      bridgeRevealedIds = new Set();
       autoFillInFlightPageKey = '';
       saveStore();
       render(container);
@@ -2572,6 +3043,7 @@ export function createBookReaderController({
       if (store.activePageIdx > 0) {
         stopAudio();
         store.activePageIdx--;
+        currentSentenceIdx = 0;
         autoFillInFlightPageKey = '';
         saveStore();
         render(container);
@@ -2581,12 +3053,145 @@ export function createBookReaderController({
       if (store.activePageIdx < lesson.pages.length - 1) {
         stopAudio();
         store.activePageIdx++;
+        currentSentenceIdx = 0;
         autoFillInFlightPageKey = '';
         saveStore();
         render(container);
       }
     });
     container.querySelector('#br-stream-audio-btn')?.addEventListener('click', () => togglePageAudioStream(lesson, page));
+
+    // UPG-L4: Fein-Audio-Steuerung (0,75×–1,50× in 0,05er-Schritten, -1 Satz, Nachsprech-Pause, 3 Modi)
+    const updateSpeedReadout = () => {
+      const lbl = container.querySelector('#br-speed-label');
+      if (lbl) lbl.textContent = formatReaderSpeed(store.audioRate);
+      const st = container.querySelector('#br-audio-status');
+      if (st && !isStreamingAudio) {
+        st.textContent = `Stimme: ${getSelectedVoiceId()} · ${formatReaderSpeed(store.audioRate)}`;
+      }
+    };
+    container.querySelector('#br-speed-down')?.addEventListener('click', () => {
+      store.audioRate = stepReaderSpeed(store.audioRate, -1);
+      saveStore();
+      updateSpeedReadout();
+    });
+    container.querySelector('#br-speed-up')?.addEventListener('click', () => {
+      store.audioRate = stepReaderSpeed(store.audioRate, 1);
+      saveStore();
+      updateSpeedReadout();
+    });
+    container.querySelector('#br-audio-prev-sent')?.addEventListener('click', () => {
+      jumpBackOneSentence(lesson, page);
+    });
+    container.querySelector('#br-pause-mode')?.addEventListener('change', (e) => {
+      store.audioPauseMode = e.target.value || 'off';
+      saveStore();
+    });
+    container.querySelector('#br-audio-mode')?.addEventListener('change', (e) => {
+      const nextMode = e.target.value;
+      if (Object.values(READER_AUDIO_MODES).includes(nextMode)) {
+        store.audioMode = nextMode;
+        if (nextMode !== READER_AUDIO_MODES.AUDIOBOOK) showAudiobookTextPeek = false;
+        saveStore();
+        render(container);
+      }
+    });
+    container.querySelector('#br-audiobook-play-btn')?.addEventListener('click', () => {
+      togglePageAudioStream(lesson, page);
+    });
+    container.querySelector('#br-audiobook-prev-sent')?.addEventListener('click', () => {
+      jumpBackOneSentence(lesson, page);
+    });
+    container.querySelector('#br-audiobook-peek-btn')?.addEventListener('click', () => {
+      showAudiobookTextPeek = !showAudiobookTextPeek;
+      render(container);
+    });
+
+    // UPG-L2: Freiwilliges 3-Min.-Aufwärmen (< 96 % Abdeckung)
+    container.querySelector('#br-warmup-toggle-btn')?.addEventListener('click', () => {
+      showWarmupDrawer = !showWarmupDrawer;
+      render(container);
+    });
+    container.querySelector('#br-warmup-close-btn')?.addEventListener('click', () => {
+      showWarmupDrawer = false;
+      render(container);
+    });
+    container.querySelector('#br-warmup-prev-btn')?.addEventListener('click', () => {
+      if (warmupStepIdx > 0) {
+        warmupStepIdx -= 1;
+        render(container);
+      }
+    });
+    container.querySelector('#br-warmup-next-btn')?.addEventListener('click', () => {
+      if (warmupStepIdx < chapterCoverage.unknownKeywords.length - 1) {
+        warmupStepIdx += 1;
+        render(container);
+      }
+    });
+    container.querySelector('#br-warmup-speak-btn')?.addEventListener('click', () => {
+      const kw = chapterCoverage.unknownKeywords[warmupStepIdx];
+      if (!kw) return;
+      speakSegmentWithCascade(kw.word, {
+        lang: langMeta.ttsLang,
+        rate: clampReaderSpeed(store.audioRate),
+        voiceId: getSelectedVoiceId(),
+        lessonId: lesson.id,
+        blockId: `warmup_${kw.lemma}`,
+        settings: getSettings?.() || {},
+      });
+    });
+    container.querySelector('#br-warmup-add-btn')?.addEventListener('click', () => {
+      const kw = chapterCoverage.unknownKeywords[warmupStepIdx];
+      if (!kw) return;
+      const cardObj = {
+        id: kw.vocabId || `book_${lesson.id}_${kw.lemma}`,
+        word: kw.word,
+        translation: kw.translation || kw.word,
+        example: kw.contextSentence || '',
+        level: kw.level || 'Buch',
+        language: lesson.language || 'en',
+        source: 'book_warmup',
+      };
+      onAddWordToLoop?.(cardObj);
+      showToast?.(`„${kw.word}“ zur Tagesrunde hinzugefügt`);
+    });
+
+    // UPG-L3: Freiwillige 90-Sek.-Kapitel-Brücke (nur auf der letzten Seite)
+    container.querySelector('#br-bridge-toggle-btn')?.addEventListener('click', () => {
+      showBridgeDrawer = !showBridgeDrawer;
+      render(container);
+    });
+    container.querySelector('#br-bridge-skip-btn')?.addEventListener('click', () => {
+      showBridgeDrawer = false;
+      render(container);
+    });
+    container.querySelector('#br-bridge-save-btn')?.addEventListener('click', () => {
+      const txt = container.querySelector('#br-bridge-reflection')?.value?.trim() || '';
+      lesson.chapterReflection = txt;
+      lesson.updatedAt = new Date().toISOString();
+      saveStore();
+      showToast?.(txt ? 'Kapitel-Notiz gespeichert' : 'Kapitel-Brücke abgeschlossen');
+    });
+    container.querySelectorAll('.br-bridge-reveal-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bid = btn.dataset.bridgeId;
+        if (!bid) return;
+        if (bridgeRevealedIds.has(bid)) bridgeRevealedIds.delete(bid);
+        else bridgeRevealedIds.add(bid);
+        render(container);
+      });
+    });
+    container.querySelectorAll('.br-bridge-loop-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.bridgeWord;
+        const c = k ? lesson.cards?.[k] : null;
+        if (c) {
+          onAddWordToLoop?.(c);
+          showToast?.(`„${c.word}“ zur Tagesrunde hinzugefügt`);
+        }
+      });
+    });
+
     container.querySelector('#br-export-json-btn')?.addEventListener('click', exportActiveLessonJson);
 
     const jsonInput = container.querySelector('#br-import-json-file');
@@ -2842,6 +3447,17 @@ export function createBookReaderController({
         const wordEl = e.target.closest?.('.br-word.underlined');
         if (wordEl) {
           openPopoverForWord(wordEl, lesson, page, { forceAi: false });
+        }
+      });
+
+      // UPG-L4: Satz-Audio auf Doppeltipp (im Modus „Still + Doppeltipp“ oder direkt auf Sätzen)
+      canvasEl.addEventListener('dblclick', (e) => {
+        const sentEl = e.target.closest?.('.br-sent');
+        if (!sentEl) return;
+        const sIdx = Number(sentEl.dataset.sentIdx);
+        if (!Number.isFinite(sIdx)) return;
+        if (store.audioMode === READER_AUDIO_MODES.SILENT_DBLTAP || !e.target.closest?.('.br-word.underlined')) {
+          speakSingleSentence(lesson, page, sIdx);
         }
       });
     }
