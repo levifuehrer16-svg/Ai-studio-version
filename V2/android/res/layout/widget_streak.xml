@@ -55,20 +55,21 @@
                 android:maxLines="1"
                 android:text="0"
                 android:textColor="#F5F2EB"
-                android:textSize="44sp" />
+                android:textSize="44sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/streak_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:fontFamily="sans-serif"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="center"
-                android:letterSpacing="0.16"
+                android:letterSpacing="0.14"
                 android:maxLines="1"
                 android:text="TAGE"
                 android:textColor="#A6AFBE"
-                android:textSize="10sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView

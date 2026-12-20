@@ -529,6 +529,28 @@ export function initQuickShareController({
     }
   }
 
+  function renderOwnEndpoint() {
+    const endpointEl = document.getElementById('qs-own-endpoint');
+    if (!endpointEl) return;
+    if (!hasNativeQuickShare() || typeof window.AndroidQuickShare.getLocalEndpoint !== 'function') {
+      endpointEl.textContent = 'Nur in der Android-App im WLAN oder Hotspot verfügbar.';
+      return;
+    }
+    try {
+      const raw = window.AndroidQuickShare.getLocalEndpoint();
+      const info = raw ? JSON.parse(raw) : null;
+      if (info?.host && info?.port > 0) {
+        endpointEl.textContent = `Eigene Adresse: ${info.host}:${info.port} (auf dem anderen Gerät eingeben, falls die automatische Suche vom Router blockiert wird)`;
+      } else if (info?.port > 0) {
+        endpointEl.textContent = `Sync-Port aktiv (:${info.port}) — WLAN oder Hotspot aktivieren, damit eine lokale IP erscheint.`;
+      } else {
+        endpointEl.textContent = 'Lokaler Abgleich startet… kurz „Neu suchen“ tippen.';
+      }
+    } catch {
+      endpointEl.textContent = 'Adresse konnte nicht ermittelt werden.';
+    }
+  }
+
   function openQuickShareModal() {
     const modal = document.getElementById('quick-share-modal');
     if (!modal) return;
@@ -542,6 +564,7 @@ export function initQuickShareController({
       }
     }
     renderPeerList();
+    renderOwnEndpoint();
     modal.classList.remove('hidden');
   }
 
@@ -595,9 +618,41 @@ export function initQuickShareController({
     }
   }
 
+  function handleManualConnect() {
+    if (!hasNativeQuickShare() || typeof window.AndroidQuickShare.pingAndAddPeer !== 'function') {
+      showToast?.('Direktes Koppeln ist nur in der Android-App verfügbar.');
+      return;
+    }
+    const input = document.getElementById('qs-manual-host-input');
+    const btn = document.getElementById('qs-manual-connect-btn');
+    const raw = (input?.value || '').trim();
+    const match = raw.match(/^\[?([0-9a-fA-F.:]+)\]?:(\d{2,5})$/);
+    if (!match) {
+      showToast?.('Bitte Adresse im Format IP:Port eingeben (z. B. 192.168.1.42:48123).');
+      return;
+    }
+    const host = match[1];
+    const port = Number(match[2]);
+    if (btn) btn.disabled = true;
+    showToast?.(`Verbinde mit ${host}:${port}…`);
+    try {
+      window.AndroidQuickShare.pingAndAddPeer(host, port);
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      showToast?.(`Verbindung fehlgeschlagen: ${err?.message || 'Fehler'}`);
+    }
+  }
+
   // Bind UI controls
   document.getElementById('quick-share-open-btn')?.addEventListener('click', openQuickShareModal);
   document.getElementById('close-quick-share-btn')?.addEventListener('click', closeQuickShareModal);
+  document.getElementById('qs-manual-connect-btn')?.addEventListener('click', handleManualConnect);
+  document.getElementById('qs-manual-host-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleManualConnect();
+    }
+  });
   document.getElementById('qs-refresh-btn')?.addEventListener('click', () => {
     if (hasNativeQuickShare()) {
       try {
@@ -608,6 +663,7 @@ export function initQuickShareController({
       }
     }
     renderPeerList();
+    renderOwnEndpoint();
   });
   document.getElementById('qs-fallback-share-btn')?.addEventListener('click', shareViaSystemSheet);
   document.getElementById('share-backup-btn')?.addEventListener('click', shareViaSystemSheet);
@@ -661,6 +717,26 @@ export function initQuickShareController({
           sendToPeer(peer, 'pair_sync');
         }
       }
+    };
+
+    window.__onQuickShareManualConnect = (ok, msg, host, port, peerName) => {
+      const btn = document.getElementById('qs-manual-connect-btn');
+      if (btn) btn.disabled = false;
+      if (!ok) {
+        showToast?.(`Kopplung fehlgeschlagen: ${msg || 'Gerät nicht erreichbar'}`);
+        return;
+      }
+      const input = document.getElementById('qs-manual-host-input');
+      if (input) input.value = '';
+      const resolvedName = peerName || 'Vocabeln-Gerät';
+      const id = `direct-${host}:${port}`;
+      if (!peers.some((p) => p.id === id)) {
+        peers.push({ id, name: resolvedName, host, port: Number(port) });
+      }
+      pairDevice({ name: resolvedName });
+      renderPeerList();
+      showToast?.(`Mit ${resolvedName} gekoppelt — Lernstände werden abgeglichen…`);
+      sendToPeer({ id, name: resolvedName, host, port: Number(port) }, 'pair_sync');
     };
 
     window.__onQuickShareSendResult = (ok, msg) => {

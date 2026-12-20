@@ -8,6 +8,14 @@
       "description": "4.400 kuratierte Vokabeln mit Themen-Ordnern, Beispielsätzen & Eselsbrücken.",
       "wordCount": 4400,
       "vocabUrl": "./data/vocab.json",
+      "indexUrl": "./data/oxford-index.json",
+      "levelShards": {
+        "A1": "./data/oxford-a1.json",
+        "A2": "./data/oxford-a2.json",
+        "B1": "./data/oxford-b1.json",
+        "B2": "./data/oxford-b2.json",
+        "C1": "./data/oxford-c1.json"
+      },
       "foldersUrl": "./data/folders.json",
       "entitlement": null,
       "capabilities": ["abitur", "feed"]

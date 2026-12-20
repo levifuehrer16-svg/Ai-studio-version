@@ -69,6 +69,7 @@ import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
@@ -77,6 +78,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -111,6 +113,8 @@ public class MainActivity extends Activity {
     private TextToSpeech textToSpeech;
     private volatile boolean ttsReady = false;
     private volatile boolean awaitingSystemPicker = false;
+    private volatile boolean webViewPageFinished = false;
+    private volatile String pendingIncomingBackupJson = null;
     private PermissionRequest pendingWebPermissionRequest = null;
     private ValueCallback<Uri[]> pendingFileChooserCallback = null;
 
@@ -260,6 +264,19 @@ public class MainActivity extends Activity {
                     return false;
                 }
             }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                webViewPageFinished = true;
+                final String queued = pendingIncomingBackupJson;
+                if (queued != null && !queued.isEmpty()) {
+                    pendingIncomingBackupJson = null;
+                    new Handler(Looper.getMainLooper()).postDelayed(
+                            () -> deliverIncomingBackupJson(queued, true),
+                            450
+                    );
+                }
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -375,6 +392,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        handleIncomingBackupIntent(getIntent());
+
         if (actualPort > 0) {
             String initialTab = extractRequestedTab(getIntent());
             String query = (initialTab != null && !initialTab.isEmpty()) ? ("?tab=" + initialTab) : "";
@@ -386,6 +405,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        handleIncomingBackupIntent(intent);
         String tab = extractRequestedTab(intent);
         if (tab != null && !tab.isEmpty() && webView != null) {
             final String safeTab = tab.replaceAll("[^a-zA-Z0-9_-]", "");
@@ -400,6 +420,97 @@ public class MainActivity extends Activity {
     private String extractRequestedTab(Intent intent) {
         if (intent == null) return null;
         return intent.getStringExtra(VocabelnWidgetProvider.EXTRA_OPEN_TAB);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void handleIncomingBackupIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_VIEW.equals(action)) return;
+
+        Uri uri = null;
+        if (Intent.ACTION_SEND.equals(action)) {
+            try {
+                uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            } catch (Exception ignored) {
+            }
+            if (uri == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+                uri = intent.getClipData().getItemAt(0).getUri();
+            }
+            if (uri == null) {
+                String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+                if (sharedText != null && isVocabelnBackupJson(sharedText)) {
+                    deliverIncomingBackupJson(sharedText, true);
+                    return;
+                }
+            }
+        } else if (Intent.ACTION_VIEW.equals(action)) {
+            uri = intent.getData();
+        }
+
+        if (uri == null) return;
+        final Uri targetUri = uri;
+        new Thread(() -> {
+            String json = readUtf8FromUri(targetUri, 12 * 1024 * 1024);
+            if (json != null && isVocabelnBackupJson(json)) {
+                deliverIncomingBackupJson(json, true);
+            }
+        }).start();
+    }
+
+    private String readUtf8FromUri(Uri uri, int maxBytes) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            if (in == null) return null;
+            byte[] buf = new byte[16384];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) return null;
+                bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean isVocabelnBackupJson(String raw) {
+        if (raw == null) return false;
+        String trimmed = raw.trim();
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+        try {
+            JSONObject obj = new JSONObject(trimmed);
+            return obj.has("progress")
+                    || obj.has("dailyLoop")
+                    || obj.has("antiShelfHelp")
+                    || obj.has("customWords")
+                    || obj.has("streak")
+                    || obj.has("vocabCalendar")
+                    || obj.has("grammarVault")
+                    || obj.has("exportedAt");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void deliverIncomingBackupJson(final String json, final boolean fromQuickShareIntent) {
+        if (json == null || json.isEmpty()) return;
+        if (webView == null || !webViewPageFinished) {
+            pendingIncomingBackupJson = json;
+            return;
+        }
+        final String jsArg = JSONObject.quote(json);
+        final String modeArg = fromQuickShareIntent ? "'quick_share_intent'" : "'picker'";
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.__onAndroidBackupPicked && window.__onAndroidBackupPicked(" + jsArg + ", " + modeArg + ");",
+                        null
+                );
+            }
+        });
     }
 
     private void notifyJsTtsDone(final String utteranceId) {
@@ -751,15 +862,30 @@ public class MainActivity extends Activity {
                         .putBoolean(VocabelnWidgetProvider.KEY_ICON_CHANGE_PENDING, true)
                         .commit();
                 runOnUiThread(() -> {
-                    moveTaskToBack(true);
-                    new Handler(Looper.getMainLooper()).postDelayed(
-                            MainActivity.this::applyPendingLauncherIconVariant,
-                            220
-                    );
+                    boolean moved = moveTaskToBack(true);
+                    if (!moved) {
+                        try {
+                            Intent home = new Intent(Intent.ACTION_MAIN);
+                            home.addCategory(Intent.CATEGORY_HOME);
+                            home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(home);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (!hasWindowFocus()) {
+                            applyPendingLauncherIconVariant();
+                        }
+                    }, 450);
                 });
             } catch (Exception e) {
                 Log.w("VocabelnIcon", "applyAppIconNow failed", e);
             }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean resetAppIcon() {
+            return setAppIconVariant(1);
         }
     }
 
@@ -831,10 +957,7 @@ public class MainActivity extends Activity {
                 int iconVariant, int iconOpacity
         ) {
             try {
-                int clampedVariant = Math.max(1, Math.min(ICON_ALIASES.length, iconVariant));
                 SharedPreferences prefs = getSharedPreferences(VocabelnWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
-                int prevVariant = prefs.getInt(VocabelnWidgetProvider.KEY_ICON_VARIANT, 1);
-                boolean variantChanged = (clampedVariant != prevVariant) || !hasExactSingleActiveAlias(clampedVariant);
                 SharedPreferences.Editor ed = prefs.edit()
                         .putInt(VocabelnWidgetProvider.KEY_WIDGET_OPACITY, Math.max(0, Math.min(100, largeOpacity)))
                         .putInt(VocabelnWidgetProvider.KEY_WIDGET_WHITE_ALPHA, Math.max(0, Math.min(100, largeWhite)))
@@ -845,14 +968,8 @@ public class MainActivity extends Activity {
                         .putInt(VocabelnWidgetProvider.KEY_SMALL_OPACITY, Math.max(0, Math.min(100, smallOpacity)))
                         .putInt(VocabelnWidgetProvider.KEY_SMALL_WHITE_ALPHA, Math.max(0, Math.min(100, smallWhite)))
                         .putInt(VocabelnWidgetProvider.KEY_SMALL_BLACK_ALPHA, Math.max(0, Math.min(100, smallBlack)))
-                        .putInt(VocabelnWidgetProvider.KEY_ICON_VARIANT, clampedVariant)
                         .putInt(VocabelnWidgetProvider.KEY_ICON_OPACITY, Math.max(0, Math.min(100, iconOpacity)));
-                if (variantChanged) {
-                    ed.putBoolean(VocabelnWidgetProvider.KEY_ICON_CHANGE_PENDING, true);
-                    ed.commit();
-                } else {
-                    ed.apply();
-                }
+                ed.apply();
                 WidgetTheme.updateAllWidgets(MainActivity.this);
             } catch (Exception e) {
                 Log.w("VocabelnIcon", "updateWidgetAppearanceSplit failed", e);
@@ -881,6 +998,11 @@ public class MainActivity extends Activity {
             if (iconBridge != null) {
                 iconBridge.applyAppIconNow(iconVariant);
             }
+        }
+
+        @JavascriptInterface
+        public boolean resetAppIcon() {
+            return iconBridge != null && iconBridge.resetAppIcon();
         }
 
         @JavascriptInterface
@@ -1238,19 +1360,24 @@ public class MainActivity extends Activity {
 
                 final Uri finalUri = shareUri;
                 runOnUiThread(() -> {
-                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
-                    if (finalUri != null) {
-                        sendIntent.setType("application/json");
-                        sendIntent.putExtra(Intent.EXTRA_STREAM, finalUri);
-                        sendIntent.setClipData(ClipData.newRawUri(BACKUP_FILENAME, finalUri));
-                        sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    } else {
-                        sendIntent.setType("text/plain");
-                        sendIntent.putExtra(Intent.EXTRA_TEXT, jsonContent);
+                    try {
+                        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                        if (finalUri != null) {
+                            sendIntent.setType("application/json");
+                            sendIntent.putExtra(Intent.EXTRA_STREAM, finalUri);
+                            sendIntent.setClipData(ClipData.newRawUri(BACKUP_FILENAME, finalUri));
+                            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } else {
+                            sendIntent.setType("text/plain");
+                            sendIntent.putExtra(Intent.EXTRA_TEXT, jsonContent);
+                        }
+                        sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Vocabeln Lernstand");
+                        Intent chooser = Intent.createChooser(sendIntent, "Quick Share / Lernstand teilen");
+                        awaitingSystemPicker = true;
+                        startActivity(chooser);
+                    } catch (Exception ignored) {
+                        awaitingSystemPicker = false;
                     }
-                    sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Vocabeln Lernstand");
-                    Intent chooser = Intent.createChooser(sendIntent, "Backup teilen (Quick Share / Bluetooth)");
-                    startActivity(chooser);
                 });
 
                 res.put("ok", true);
@@ -1902,6 +2029,18 @@ public class MainActivity extends Activity {
                 quickShareManager.sendSnapshot(host, port, senderName, snapshotJson);
             }
         }
+
+        @JavascriptInterface
+        public String getLocalEndpoint() {
+            return quickShareManager != null ? quickShareManager.getLocalEndpointJson() : "{}";
+        }
+
+        @JavascriptInterface
+        public void pingAndAddPeer(final String host, final int port) {
+            if (quickShareManager != null) {
+                quickShareManager.pingAndAddPeer(host, port);
+            }
+        }
     }
 
     private class QuickShareManager {
@@ -1912,6 +2051,7 @@ public class MainActivity extends Activity {
         private final ExecutorService resolveQueue = Executors.newSingleThreadExecutor();
         private volatile boolean desiredActive = false;
         private volatile boolean running = false;
+        private volatile int listenPort = -1;
         private ServerSocket syncSocket;
         private WifiManager.MulticastLock multicastLock;
         private NsdManager.RegistrationListener regListener;
@@ -1962,6 +2102,11 @@ public class MainActivity extends Activity {
         }
 
         private void startInternal() {
+            int port = startSyncServer();
+            if (port <= 0) return;
+            this.listenPort = port;
+            running = true;
+
             if (nsdManager == null) return;
             try {
                 WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -1973,10 +2118,6 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
 
-            int listenPort = startSyncServer();
-            if (listenPort <= 0) return;
-            running = true;
-
             String shortTag = Integer.toHexString((int) (System.currentTimeMillis() & 0xFFFF));
             String safeLabel = displayName.replaceAll("[^A-Za-z0-9 _-]", "").trim();
             if (safeLabel.isEmpty()) safeLabel = "Vocabeln";
@@ -1986,7 +2127,7 @@ public class MainActivity extends Activity {
             NsdServiceInfo info = new NsdServiceInfo();
             info.setServiceName(ownServiceName);
             info.setServiceType(SERVICE_TYPE);
-            info.setPort(listenPort);
+            info.setPort(port);
 
             regListener = new NsdManager.RegistrationListener() {
                 @Override
@@ -2018,7 +2159,7 @@ public class MainActivity extends Activity {
                     String sName = service.getServiceName();
                     if (sName == null || sName.equals(ownServiceName)) return;
                     if (!sName.startsWith("Vocabeln-")) return;
-                    enqueueResolve(service);
+                    enqueueResolve(service, 0);
                 }
 
                 @Override
@@ -2051,6 +2192,7 @@ public class MainActivity extends Activity {
 
         private void stopInternal() {
             running = false;
+            listenPort = -1;
             peers.clear();
             if (nsdManager != null) {
                 if (discListener != null) {
@@ -2086,21 +2228,25 @@ public class MainActivity extends Activity {
         }
 
         @SuppressWarnings("deprecation")
-        private void enqueueResolve(final NsdServiceInfo service) {
+        private void enqueueResolve(final NsdServiceInfo service, final int attempt) {
             resolveQueue.execute(() -> {
                 if (!running || nsdManager == null) return;
                 final CountDownLatch latch = new CountDownLatch(1);
+                final boolean[] retryAlreadyActive = new boolean[]{false};
                 try {
                     nsdManager.resolveService(service, new NsdManager.ResolveListener() {
                         @Override
                         public void onResolveFailed(NsdServiceInfo serviceInfo, int errorCode) {
+                            if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE && attempt < 2) {
+                                retryAlreadyActive[0] = true;
+                            }
                             latch.countDown();
                         }
 
                         @Override
                         public void onServiceResolved(NsdServiceInfo resolved) {
                             try {
-                                InetAddress host = resolved.getHost();
+                                InetAddress host = pickPreferredAddress(resolved);
                                 int port = resolved.getPort();
                                 String sName = resolved.getServiceName();
                                 if (host != null && port > 0 && sName != null && !sName.equals(ownServiceName)) {
@@ -2124,10 +2270,31 @@ public class MainActivity extends Activity {
                         }
                     });
                     latch.await(2500, TimeUnit.MILLISECONDS);
+                    if (retryAlreadyActive[0] && running) {
+                        Thread.sleep(350);
+                        enqueueResolve(service, attempt + 1);
+                    }
                 } catch (Exception ignored) {
                     latch.countDown();
                 }
             });
+        }
+
+        @SuppressWarnings("deprecation")
+        private InetAddress pickPreferredAddress(NsdServiceInfo resolved) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                try {
+                    List<InetAddress> addrs = resolved.getHostAddresses();
+                    if (addrs != null && !addrs.isEmpty()) {
+                        for (InetAddress a : addrs) {
+                            if (a instanceof Inet4Address && !a.isLoopbackAddress()) return a;
+                        }
+                        return addrs.get(0);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return resolved.getHost();
         }
 
         private String formatPeerLabel(String serviceName) {
@@ -2279,32 +2446,189 @@ public class MainActivity extends Activity {
             out.flush();
         }
 
+        private boolean isLocalLanAddress(String host) {
+            if (host == null) return false;
+            String h = host.trim();
+            if (h.isEmpty()) return false;
+            try {
+                InetAddress addr = InetAddress.getByName(h);
+                return addr.isSiteLocalAddress()
+                        || addr.isLinkLocalAddress()
+                        || addr.isLoopbackAddress();
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        private String findLocalIpv4Address() {
+            try {
+                Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+                String fallback = "";
+                while (ifaces != null && ifaces.hasMoreElements()) {
+                    NetworkInterface iface = ifaces.nextElement();
+                    if (!iface.isUp() || iface.isLoopback()) continue;
+                    String ifaceName = iface.getName() != null ? iface.getName().toLowerCase(Locale.ROOT) : "";
+                    Enumeration<InetAddress> addrs = iface.getInetAddresses();
+                    while (addrs.hasMoreElements()) {
+                        InetAddress addr = addrs.nextElement();
+                        if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                            String ip = addr.getHostAddress();
+                            if (ip != null && !ip.startsWith("169.254.")) {
+                                if (ifaceName.startsWith("wlan") || ifaceName.startsWith("ap") || ifaceName.startsWith("swlan")) {
+                                    return ip;
+                                }
+                                if (fallback.isEmpty()) fallback = ip;
+                            }
+                        }
+                    }
+                }
+                return fallback;
+            } catch (Exception ignored) {
+                return "";
+            }
+        }
+
+        String getLocalEndpointJson() {
+            JSONObject obj = new JSONObject();
+            try {
+                obj.put("host", findLocalIpv4Address());
+                obj.put("port", listenPort);
+                obj.put("name", displayName);
+                obj.put("running", running && listenPort > 0);
+            } catch (Exception ignored) {
+            }
+            return obj.toString();
+        }
+
+        private int readHttpStatusCode(InputStream in) throws IOException {
+            ByteArrayOutputStream line = new ByteArrayOutputStream();
+            int b;
+            while ((b = in.read()) != -1) {
+                if (b == '\n') break;
+                if (b != '\r') line.write(b);
+                if (line.size() > 512) break;
+            }
+            String statusLine = new String(line.toByteArray(), StandardCharsets.UTF_8).trim();
+            String[] parts = statusLine.split(" ");
+            if (parts.length >= 2) {
+                try {
+                    return Integer.parseInt(parts[1]);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return -1;
+        }
+
+        private String readFullHttpResponseBody(InputStream in) throws IOException {
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                raw.write(buf, 0, n);
+                if (raw.size() > 65536) break;
+            }
+            String full = new String(raw.toByteArray(), StandardCharsets.UTF_8);
+            int idx = full.indexOf("\r\n\r\n");
+            return idx >= 0 ? full.substring(idx + 4).trim() : "";
+        }
+
+        void pingAndAddPeer(final String rawHost, final int port) {
+            serverPool.execute(() -> {
+                boolean ok = false;
+                String msg = "";
+                String peerName = "";
+                String cleanHost = rawHost != null ? rawHost.trim() : "";
+                try {
+                    if (cleanHost.isEmpty() || port <= 0 || port > 65535) {
+                        throw new IllegalArgumentException("Ungültige Adresse (IP:Port)");
+                    }
+                    if (!isLocalLanAddress(cleanHost)) {
+                        throw new SecurityException("Nur lokale WLAN-/Hotspot-Adressen erlaubt");
+                    }
+                    try (Socket sock = new Socket()) {
+                        sock.connect(new InetSocketAddress(cleanHost, port), 3500);
+                        sock.setSoTimeout(4000);
+                        String hostHeader = cleanHost.contains(":") ? "[" + cleanHost + "]" : cleanHost;
+                        String req = "GET /ping HTTP/1.1\r\n"
+                                + "Host: " + hostHeader + ":" + port + "\r\n"
+                                + "Connection: close\r\n\r\n";
+                        OutputStream os = sock.getOutputStream();
+                        os.write(req.getBytes(StandardCharsets.UTF_8));
+                        os.flush();
+
+                        String body = readFullHttpResponseBody(sock.getInputStream());
+                        JSONObject resp = new JSONObject(body);
+                        if (resp.optBoolean("ok", false)) {
+                            peerName = resp.optString("name", "Vocabeln-Gerät").trim();
+                            if (peerName.isEmpty()) peerName = "Vocabeln-Gerät";
+                            String id = "direct-" + cleanHost + ":" + port;
+                            PeerInfo p = new PeerInfo();
+                            p.serviceName = id;
+                            p.label = peerName;
+                            p.host = cleanHost;
+                            p.port = port;
+                            p.lastSeen = System.currentTimeMillis();
+                            peers.put(id, p);
+                            notifyPeersJs();
+                            ok = true;
+                            msg = "Verbunden mit " + peerName;
+                        } else {
+                            msg = "Kein Vocabeln-Gerät unter dieser Adresse";
+                        }
+                    }
+                } catch (Exception e) {
+                    msg = e.getMessage() != null ? e.getMessage() : "Gerät nicht erreichbar";
+                }
+                final boolean finalOk = ok;
+                final String finalMsg = msg;
+                final String finalName = peerName;
+                final String finalHost = cleanHost;
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onQuickShareManualConnect && window.__onQuickShareManualConnect("
+                                        + finalOk + ", " + JSONObject.quote(finalMsg) + ", "
+                                        + JSONObject.quote(finalHost) + ", " + port + ", "
+                                        + JSONObject.quote(finalName) + ");",
+                                null
+                        );
+                    }
+                });
+            });
+        }
+
         void sendSnapshot(final String host, final int port, final String senderName, final String snapshotJson) {
             serverPool.execute(() -> {
                 boolean ok = false;
                 String msg = "";
                 try {
-                    String hostPart = host.contains(":") ? "[" + host + "]" : host;
-                    URL url = new URL("http://" + hostPart + ":" + port + "/push");
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(4500);
-                    conn.setReadTimeout(8000);
-                    conn.setRequestMethod("POST");
-                    conn.setDoOutput(true);
-                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-
+                    String cleanHost = host != null ? host.trim() : "";
+                    if (!isLocalLanAddress(cleanHost) || port <= 0 || port > 65535) {
+                        throw new SecurityException("Nur lokale WLAN-/Hotspot-Geräte zulässig");
+                    }
                     JSONObject envelope = new JSONObject();
                     envelope.put("fromName", senderName != null ? senderName : displayName);
                     envelope.put("snapshot", snapshotJson);
                     byte[] payload = envelope.toString().getBytes(StandardCharsets.UTF_8);
-                    conn.setFixedLengthStreamingMode(payload.length);
-                    try (OutputStream os = conn.getOutputStream()) {
+
+                    String hostHeader = cleanHost.contains(":") ? "[" + cleanHost + "]" : cleanHost;
+                    String headers = "POST /push HTTP/1.1\r\n"
+                            + "Host: " + hostHeader + ":" + port + "\r\n"
+                            + "Content-Type: application/json; charset=utf-8\r\n"
+                            + "Content-Length: " + payload.length + "\r\n"
+                            + "Connection: close\r\n\r\n";
+
+                    try (Socket sock = new Socket()) {
+                        sock.connect(new InetSocketAddress(cleanHost, port), 4500);
+                        sock.setSoTimeout(8000);
+                        OutputStream os = sock.getOutputStream();
+                        os.write(headers.getBytes(StandardCharsets.UTF_8));
                         os.write(payload);
+                        os.flush();
+                        int status = readHttpStatusCode(sock.getInputStream());
+                        ok = (status >= 200 && status < 300);
+                        msg = ok ? "Gesendet" : (status > 0 ? ("HTTP " + status) : "Keine Antwort");
                     }
-                    int status = conn.getResponseCode();
-                    ok = (status >= 200 && status < 300);
-                    msg = ok ? "Gesendet" : ("HTTP " + status);
-                    conn.disconnect();
                 } catch (Exception e) {
                     msg = e.getMessage() != null ? e.getMessage() : "Verbindung fehlgeschlagen";
                 }
@@ -2324,11 +2648,38 @@ public class MainActivity extends Activity {
     }
 
     public final class AndroidHapticsBridge {
+        private volatile boolean hapticsEnabled = true;
+
+        @JavascriptInterface
+        public void setEnabled(final boolean enabled) {
+            this.hapticsEnabled = enabled;
+            runOnUiThread(() -> {
+                try {
+                    if (webView != null) {
+                        webView.setHapticFeedbackEnabled(enabled);
+                    }
+                    if (!enabled) {
+                        Vibrator vibrator = null;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                            if (vm != null) vibrator = vm.getDefaultVibrator();
+                        } else {
+                            vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                        }
+                        if (vibrator != null) {
+                            vibrator.cancel();
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
         @JavascriptInterface
         public boolean vibrate(String kind, String level) {
             final String safeKind = kind == null ? "tap" : kind;
             final String safeLevel = level == null ? "soft" : level;
-            if ("off".equals(safeLevel)) return false;
+            if (!hapticsEnabled || "off".equals(safeLevel)) return false;
 
             runOnUiThread(() -> {
                 try {

@@ -13,6 +13,7 @@
  */
 
 import { syncStateToFirestore, loadStateFromFirestore, isFirebaseConfigured } from './firebase-config.js';
+import { mergeBackupSnapshots } from './quick-share.js';
 
 export const BACKUP_META_KEY = 'oxford5000_last_backup_meta_v1';
 
@@ -150,15 +151,28 @@ export function createBackupSyncController({
   }
 
   // Register global callback for Android native file picker (`ACTION_OPEN_DOCUMENT`)
+  // and direct incoming Quick Share / Bluetooth JSON intents (`ACTION_SEND` / `ACTION_VIEW`)
   if (typeof window !== 'undefined') {
-    window.__onAndroidBackupPicked = (jsonStr) => {
+    window.__onAndroidBackupPicked = (jsonStr, sourceMode = 'picker') => {
       try {
         const parsed = JSON.parse(jsonStr);
         if (!parsed || typeof parsed !== 'object') {
           throw new Error('Ungültiges Backup-Format');
         }
-        applyFullSnapshot(parsed, 'Ausgewählte Backup-Datei');
-        showToast?.('Lernstand erfolgreich aus der ausgewählten Datei geladen!');
+        const isQuickShareIntent = sourceMode === 'quick_share_intent';
+        if (isQuickShareIntent && Boolean(hasMeaningfulLocalProgress?.())) {
+          const localSnap = collectFullSnapshot();
+          const merged = mergeBackupSnapshots(localSnap, parsed);
+          applyFullSnapshot(merged, 'Quick Share (automatisch zusammengeführt)');
+          showToast?.('Quick-Share Lernstand automatisch eingearbeitet — beide Stände wurden zusammengeführt!');
+          return;
+        }
+        applyFullSnapshot(parsed, isQuickShareIntent ? 'Quick Share (automatisch eingearbeitet)' : 'Ausgewählte Backup-Datei');
+        showToast?.(
+          isQuickShareIntent
+            ? 'Quick-Share Lernstand automatisch eingearbeitet!'
+            : 'Lernstand erfolgreich aus der ausgewählten Datei geladen!'
+        );
       } catch (err) {
         showToast?.(`Backup konnte nicht gelesen werden: ${err.message}`);
       }

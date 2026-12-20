@@ -1982,16 +1982,20 @@ export function createUxAssistantController({
     applyDrawerWidth(savedWidth);
     syncContextHeaderDom();
 
-    // ---- 1. Echtes 1:1 Ausfahren am rechten Rand via translate3d (Desktop & Handy) + direkter Klick/Tap ----
+    // ---- 1. Echtes 1:1 Ausfahren am rechten Rand via translate3d (Desktop & Handy) ----
     let rightPull = null;
     rightEdgeZone.addEventListener('pointerdown', (e) => {
       if (chatOpen) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // Do not hijack edge gestures while a modal (e.g. Settings) is open
+      if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
 
       const w = applyDrawerWidth(savedWidth);
       rightPull = {
         pointerId: e.pointerId,
+        pointerType: e.pointerType || 'touch',
         startX: e.clientX,
+        startY: e.clientY,
         lastX: e.clientX,
         lastTime: performance.now(),
         velocityX: 0,
@@ -1999,24 +2003,42 @@ export function createUxAssistantController({
         dragging: false,
         tx: w,
       };
-      try {
-        rightEdgeZone.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
+      if (e.pointerType === 'mouse') {
+        try {
+          rightEdgeZone.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
       }
     });
 
     rightEdgeZone.addEventListener('pointermove', (e) => {
       if (!rightPull || e.pointerId !== rightPull.pointerId) return;
       const dx = e.clientX - rightPull.startX;
-      if (!rightPull.dragging && Math.abs(dx) > 4) {
-        rightPull.dragging = true;
-        window.__closeMobileSidebar?.();
-        document.body.classList.add('is-dragging', 'cursor-ew');
-        drawer.classList.add('no-transition');
-        backdrop.classList.add('no-transition');
+      const dy = e.clientY - rightPull.startY;
+      const isTouch = rightPull.pointerType === 'touch';
+
+      if (!rightPull.dragging) {
+        // Cancel immediately on rightward swipe or vertical scrolling so normal swipes/scrolls never open chat
+        if (dx > 6 || (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx))) {
+          rightPull = null;
+          return;
+        }
+        const engageThreshold = isTouch ? -14 : -6;
+        if (dx < engageThreshold && Math.abs(dx) > Math.abs(dy) * 1.45) {
+          rightPull.dragging = true;
+          try {
+            rightEdgeZone.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+          window.__closeMobileSidebar?.();
+          document.body.classList.add('is-dragging', 'cursor-ew');
+          drawer.classList.add('no-transition');
+          backdrop.classList.add('no-transition');
+        }
       }
-      if (!rightPull.dragging) return;
+      if (!rightPull || !rightPull.dragging) return;
 
       const now = performance.now();
       const dt = Math.max(1, now - rightPull.lastTime);
@@ -2044,12 +2066,21 @@ export function createUxAssistantController({
         // ignore
       }
 
+      if (e.type === 'pointercancel') {
+        if (st.dragging) closeDrawer();
+        return;
+      }
+
       if (!st.dragging) {
-        openDrawer({ focusInput: false });
+        // On touch devices, never open on a stray edge tap (use top-right chat icon or deliberate leftward pull)
+        if (st.pointerType === 'mouse') {
+          openDrawer({ focusInput: false });
+        }
         return;
       }
       const pulledPx = st.width - st.tx;
-      if (pulledPx > 55 || st.velocityX < -0.35) {
+      const openThreshold = st.pointerType === 'touch' ? 68 : 55;
+      if (pulledPx > openThreshold || (pulledPx > 24 && st.velocityX < -0.4)) {
         openDrawer({ focusInput: false });
       } else {
         closeDrawer();

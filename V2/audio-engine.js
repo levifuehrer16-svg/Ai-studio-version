@@ -587,6 +587,9 @@ async function resolveCloudAudioBlob(cleanText, { lang = 'de-DE', rate = 1.0, vo
   const elevenKey = normalizeApiKey(settings?.elevenlabsApiKey);
   const openaiKey = normalizeApiKey(settings?.openaiApiKey);
 
+  const isTransientError = (err) => /\b(429|503|502|504)\b|timeout|rate|quota|temporar|network|fetch/i.test(String(err?.message || ''));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
   const tryChirp3 = async () => {
     if (!googleTtsKey) return null;
     const chirpVoice = pickChirp3VoiceForMeta(voiceMeta, lang);
@@ -594,28 +597,42 @@ async function resolveCloudAudioBlob(cleanText, { lang = 'de-DE', rate = 1.0, vo
       trace.push(`Chirp 3 HD (${lang}): Sprache nicht unterstützt, übersprungen`);
       return null;
     }
-    try {
-      const { blob } = await synthGoogleCloudTier(plainText, {
-        apiKey: googleTtsKey,
-        lang,
-        voiceName: chirpVoice,
-        tierLabel: 'Chirp 3 HD',
-      });
-      return { blob, provider: `Google Cloud Chirp 3 HD (${voiceMeta.id})` };
-    } catch (err) {
-      trace.push(`Chirp 3 HD (${chirpVoice}): ${err.message}`);
-      return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { blob } = await synthGoogleCloudTier(plainText, {
+          apiKey: googleTtsKey,
+          lang,
+          voiceName: chirpVoice,
+          tierLabel: 'Chirp 3 HD',
+        });
+        return { blob, provider: `Google Cloud Chirp 3 HD (${voiceMeta.id})` };
+      } catch (err) {
+        if (attempt === 0 && isTransientError(err)) {
+          await sleep(750);
+          continue;
+        }
+        trace.push(`Chirp 3 HD (${chirpVoice}): ${err.message}`);
+        return null;
+      }
     }
+    return null;
   };
 
   const tryGemini38 = async () => {
     if (!hasGeminiAccess(settings)) return null;
-    try {
-      return await synthGeminiTts(plainText, { apiKey: geminiKey, voiceId: voiceMeta.id });
-    } catch (err) {
-      trace.push(`Gemini 3.8 TTS (${voiceMeta.id}): ${err.message}`);
-      return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await synthGeminiTts(plainText, { apiKey: geminiKey, voiceId: voiceMeta.id });
+      } catch (err) {
+        if (attempt === 0 && isTransientError(err)) {
+          await sleep(750);
+          continue;
+        }
+        trace.push(`Gemini 3.8 TTS (${voiceMeta.id}): ${err.message}`);
+        return null;
+      }
     }
+    return null;
   };
 
   // 2. Primary Studio Tier: Chirp 3 HD (plaintext) / Gemini 3.8 Flash TTS
@@ -763,7 +780,16 @@ export async function speakSegmentWithCascade(
   const voiceMeta = getVoiceMeta(voiceId);
   const cacheKey = buildAudioCacheKey({ lessonId, blockId, voice: voiceMeta.id, lang, text: clean });
 
-  // 1. Check IndexedDB Cache first!
+  // 1. Wait for any in-flight prefetch of this exact segment (avoids duplicate API calls & 429s!)
+  if (preferCache && inflightPrefetches.has(cacheKey)) {
+    try {
+      await inflightPrefetches.get(cacheKey);
+    } catch {
+      // fall through to cache/live resolution
+    }
+  }
+
+  // 2. Check IndexedDB Cache!
   if (preferCache) {
     const cached = await getCachedAudio(cacheKey);
     if (cached?.blob) {

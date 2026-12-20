@@ -5,32 +5,34 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
 
     <TextView
         android:id="@+id/row_badge"
-        android:layout_width="32dp"
+        android:layout_width="34dp"
         android:layout_height="wrap_content"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.04"
         android:maxLines="1"
         android:text="EN"
         android:textColor="#A6AFBE"
-        android:textSize="10sp"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/row_word"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
+        android:layout_weight="1.05"
         android:ellipsize="end"
         android:fontFamily="serif"
         android:maxLines="1"
         android:singleLine="true"
         android:text="coherent"
         android:textColor="#F5F2EB"
-        android:textSize="14sp" />
+        android:textSize="16.5sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/row_translation"
@@ -44,6 +46,6 @@
         android:singleLine="true"
         android:text="kohärent"
         android:textColor="#A6AFBE"
-        android:textSize="13sp"
+        android:textSize="15sp"
         android:textStyle="italic" />
 </LinearLayout>

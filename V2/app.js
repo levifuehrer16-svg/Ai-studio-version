@@ -17,6 +17,12 @@ import { createDailyLoopController } from './daily-loop.js';
 import { createVocabPodcastController } from './vocab-podcast.js';
 import { createBackupSyncController } from './backup-sync.js';
 import { initQuickShareController } from './quick-share.js';
+import {
+  createNasSyncController,
+  hashAppPasscode,
+  hasCustomPasscode,
+  verifyAppPasscode,
+} from './nas-sync.js';
 import { createBookReaderController } from './book-reader.js';
 import { createVocabCalendarController, recordLearnedWordOnCalendar, formatGermanDate } from './vocab-calendar.js';
 import { createUxAssistantController, APP_VERSION } from './ux-assistant.js';
@@ -95,7 +101,15 @@ import {
   getStarterWordsForLanguage,
   createCustomLanguageEntry,
 } from './languages/registry.js';
-import { loadActivePacks } from './packs/pack-loader.js';
+import {
+  loadActivePacks,
+  loadOxfordLevels,
+  resolveRequiredOxfordLevels,
+  getOxfordIndexSync,
+  getLoadedOxfordLevels,
+  areAllOxfordLevelsLoaded,
+  OXFORD_CEFR_LEVELS,
+} from './packs/pack-loader.js';
 import { speakSegmentWithCascade, getSelectedVoiceId, setSelectedVoiceId, playAudioBlob } from './audio-engine.js';
 import {
   testGeminiConnection,
@@ -618,13 +632,101 @@ function syncLanguageAwareChrome() {
   populateLanguageSelects();
 }
 
-async function syncActiveLanguagePacks({ bust } = {}) {
+function inferCefrLevelsFromFolderId(folderId) {
+  if (!folderId || typeof folderId !== 'string') return [];
+  const m = folderId.match(/^f-(a1|a2|b1|b2|c1)(?:-|$)/i);
+  if (m) return [m[1].toUpperCase()];
+  if (folderId === 'f-root' || folderId === 'f-oxford' || folderId === 'f-lang-en') {
+    return [...OXFORD_CEFR_LEVELS];
+  }
+  return [];
+}
+
+function collectReferencedOxfordWordIds() {
+  const ids = new Set();
+  for (const id of Object.keys(state.progress || {})) {
+    if (id) ids.add(id);
+  }
+  for (const id of state.dailyDeck?.queue || []) {
+    if (id) ids.add(id);
+  }
+  for (const id of Object.keys(state.vocabOverrides || {})) {
+    if (id) ids.add(id);
+  }
+  try {
+    if (typeof dailyLoopController !== 'undefined' && typeof dailyLoopController.getOptedInIds === 'function') {
+      for (const id of dailyLoopController.getOptedInIds() || []) {
+        if (id) ids.add(id);
+      }
+    } else if (typeof localStorage !== 'undefined') {
+      const rawLoop = localStorage.getItem('oxford5000_daily_loop_v1');
+      if (rawLoop) {
+        const parsedLoop = JSON.parse(rawLoop);
+        for (const id of parsedLoop?.optedInIds || []) {
+          if (id) ids.add(id);
+        }
+        for (const id of parsedLoop?.session?.queueIds || []) {
+          if (id) ids.add(id);
+        }
+      }
+    }
+  } catch {
+    // ignore storage read issues
+  }
+  return Array.from(ids);
+}
+
+async function ensureOxfordLevelsLoaded({ levels = null, wordIds = null, rerender = true } = {}) {
+  if (!getActiveLanguages().includes('en')) return false;
+  if (areAllOxfordLevelsLoaded()) return false;
+  const idx = getOxfordIndexSync();
+  const targetLevels = resolveRequiredOxfordLevels({
+    index: idx,
+    wordIds: Array.isArray(wordIds) ? wordIds : [],
+    preferredLevels: Array.isArray(levels) ? levels : [],
+    defaultLevels: [],
+  });
+  if (!targetLevels.length) return false;
+  const already = new Set(getLoadedOxfordLevels());
+  const missing = targetLevels.filter((lvl) => !already.has(lvl));
+  if (!missing.length) return false;
+
+  const res = await loadOxfordLevels(missing, { index: idx });
+  if (Array.isArray(res?.vocab) && res.vocab.length) {
+    baseVocab = res.vocab;
+    refreshCrossIndex();
+    if (rerender) {
+      if (ui.activeTab === 'manager') renderManager();
+      else if (ui.activeTab === 'folders') renderFolders();
+      else renderAll();
+    }
+    return true;
+  }
+  return false;
+}
+
+async function syncActiveLanguagePacks({ bust, requiredLevels = null, requiredWordIds = null } = {}) {
   const activeLanguages = getActiveLanguages();
   const customLanguages = getCustomLanguages();
+  const preferredLevels = new Set();
+  if (Array.isArray(requiredLevels)) {
+    for (const l of requiredLevels) preferredLevels.add(l);
+  }
+  if (ui.managerLevel && ui.managerLevel !== 'ALL') {
+    preferredLevels.add(ui.managerLevel);
+  }
+  for (const l of inferCefrLevelsFromFolderId(ui.activeFolderId)) {
+    preferredLevels.add(l);
+  }
+  const wordIds = Array.isArray(requiredWordIds) ? requiredWordIds : collectReferencedOxfordWordIds();
+
   const packs = await loadActivePacks({
     activeLanguages,
     customLanguages,
     cacheBust: bust || Date.now(),
+    lazyOxford: true,
+    requiredOxfordLevels: Array.from(preferredLevels),
+    requiredWordIds: wordIds,
   });
   baseFolders = packs.folders || [];
   baseVocab = packs.enVocab || [];
@@ -1504,6 +1606,12 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
           ? 'ok'
           : 'perfect';
 
+  const isSlowCorrect =
+    !wasTempoIgnored &&
+    (rating === 'good' || rating === 'easy' || rating === 'perfect') &&
+    medianSec > 0 &&
+    elapsedSec > medianSec * 1.8;
+
   state.progress[wordId] = {
     ...prev,
     status: rating === 'again' ? 'learning' : isMastered ? 'mastered' : 'learning',
@@ -1513,6 +1621,9 @@ function rateDailyCard(wordId, rating, sourceMode = null) {
     nextDueAt,
     lastReviewed: nextFsrsCard.last_review || now,
     lastRetrievalSec: wasTempoIgnored ? null : elapsedSec,
+    isLastSlowCorrect: isSlowCorrect,
+    slowCorrectCount: isSlowCorrect ? (prev.slowCorrectCount || 0) + 1 : prev.slowCorrectCount || 0,
+    lastSlowCorrectAt: isSlowCorrect ? now : prev.lastSlowCorrectAt || null,
     timesSeen: (prev.timesSeen || 0) + 1,
     timesAgain: rating === 'again' ? (prev.timesAgain || 0) + 1 : prev.timesAgain || 0,
     vocabScope: nextScope,
@@ -4219,15 +4330,19 @@ function renderManager() {
         : 'Niveaus (A1–C2)';
   }
   const cefrGrid = document.getElementById('cefr-progress-grid');
+  const oxIdx = getOxfordIndexSync();
+  const loadedOxSet = new Set(getLoadedOxfordLevels());
   cefrGrid.innerHTML = CEFR_LEVELS.map((lvl) => {
     const info = byLevel[lvl];
-    const pct = info.total ? Math.round((info.mastered / info.total) * 100) : 0;
+    const indexTotal = !loadedOxSet.has(lvl) && oxIdx?.levels?.[lvl]?.count ? oxIdx.levels[lvl].count : 0;
+    const total = Math.max(info.total, indexTotal);
+    const pct = total ? Math.round((info.mastered / total) * 100) : 0;
     const isActive = ui.managerLevel === lvl;
     return `
       <button type="button" class="cefr-meter ${isActive ? 'active' : ''}" data-filter-lvl="${lvl}" title="Nach Level ${lvl} filtern">
         <div class="cefr-meter-top">
           <span class="cefr-lvl-code">${lvl}</span>
-          <span class="cefr-lvl-ratio">${info.mastered}/${info.total}</span>
+          <span class="cefr-lvl-ratio">${info.mastered}/${total}</span>
         </div>
         <div class="cefr-meter-bar"><div class="cefr-meter-fill" style="width:${pct}%"></div></div>
       </button>
@@ -4242,6 +4357,9 @@ function renderManager() {
       ui.managerFrVisibleCount = 25;
       ui.managerVisibleByLang = {};
       document.getElementById('manager-level-select').value = ui.managerLevel;
+      if (ui.managerLevel !== 'ALL') {
+        ensureOxfordLevelsLoaded({ levels: [ui.managerLevel] });
+      }
       renderManager();
     });
   });
@@ -4906,15 +5024,90 @@ function applyDailyGoalChange(val, { rebuildDeck = true, silent = false } = {}) 
 let pendingPaywallAction = null;
 let onboardingDraftLanguages = ['en', 'fr'];
 
+let mobileSettingsAccordionReady = false;
+
+function initMobileSettingsAccordion() {
+  // Zweispaltiges Einstellungs-Layout: kein Akkordeon mehr nötig.
+  return;
+  // eslint-disable-next-line no-unreachable
+  if (mobileSettingsAccordionReady) return;
+  const pages = document.querySelectorAll('#settings-modal .settings-tab-page');
+  if (!pages.length) return;
+  mobileSettingsAccordionReady = true;
+
+  pages.forEach((page) => {
+    const sections = Array.from(page.querySelectorAll(':scope > .settings-section'));
+    sections.forEach((sec, idx) => {
+      const heading = sec.querySelector(':scope > h3, :scope > .fsrs-clean-head, :scope > .widget-clean-head');
+      if (!heading) return;
+      sec.classList.add('mobile-collapsible-section');
+      heading.classList.add('mobile-section-toggle');
+      const keepOpen = idx === 0 || sec.classList.contains('danger-zone');
+      if (!keepOpen) {
+        sec.classList.add('is-mobile-collapsed');
+      }
+      heading.addEventListener('click', (e) => {
+        if (window.innerWidth > 639) return;
+        if (e.target.closest('button, input, select, a, label')) return;
+        sec.classList.toggle('is-mobile-collapsed');
+      });
+    });
+  });
+}
+
+const SETTINGS_TAB_META = {
+  general: ['Allgemein & Design', 'Darstellung, Schrift und Sprache der App.'],
+  learning: ['Lernen & SRS', 'Wiederholungen, Tagesziele und Lernverhalten.'],
+  widgets: ['Widgets', 'Farbe, Schrift und App-Icon für Startbildschirm-Widgets.'],
+  ai: ['KI & Stimme', 'Eigene API-Schlüssel und Sprachdienste. Bei Limits wechselt die App automatisch.'],
+  server: ['NAS & Sync', 'Optionaler Heimserver für Sync, Anmeldung und Schlüssel-Tresor.'],
+  security: ['Passwort & Daten', 'Schutz, App-Sperre, Backup und Zurücksetzen.'],
+};
+
 function activateSettingsTab(targetTab) {
-  const target = ['general', 'learning', 'ai', 'widgets'].includes(targetTab) ? targetTab : 'general';
+  const target = Object.prototype.hasOwnProperty.call(SETTINGS_TAB_META, targetTab) ? targetTab : 'general';
   document.querySelectorAll('.settings-tab-btn').forEach((b) => {
     const active = b.dataset.settingsTab === target;
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
+  const searchEl = document.getElementById('settings-search-input');
+  if (searchEl && searchEl.value) {
+    searchEl.value = '';
+    filterSettingsBySearch('');
+  }
   document.querySelectorAll('.settings-tab-page').forEach((page) => {
     page.classList.toggle('hidden', page.dataset.settingsPage !== target);
+  });
+  const meta = SETTINGS_TAB_META[target];
+  const titleEl = document.getElementById('settings-active-page-title');
+  const descEl = document.getElementById('settings-active-page-desc');
+  if (titleEl) titleEl.textContent = meta[0];
+  if (descEl) descEl.textContent = meta[1];
+  document.querySelector('#settings-modal .settings-pane-body')?.scrollTo?.(0, 0);
+}
+
+function filterSettingsBySearch(rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  const body = document.querySelector('#settings-modal .settings-pane-body');
+  if (!body) return;
+  body.classList.toggle('is-searching', Boolean(q));
+  const pages = body.querySelectorAll('.settings-tab-page');
+  if (!q) {
+    body.querySelectorAll('.is-search-hidden').forEach((el) => el.classList.remove('is-search-hidden'));
+    const activeTab = document.querySelector('.settings-tab-btn.active')?.dataset.settingsTab || 'general';
+    pages.forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPage !== activeTab));
+    return;
+  }
+  pages.forEach((page) => {
+    page.classList.remove('hidden');
+    let any = false;
+    page.querySelectorAll(':scope > .settings-section').forEach((sec) => {
+      const hit = sec.textContent.toLowerCase().includes(q);
+      sec.classList.toggle('is-search-hidden', !hit);
+      if (hit) any = true;
+    });
+    page.classList.toggle('is-search-hidden', !any);
   });
 }
 
@@ -5179,8 +5372,8 @@ function openSettingsModal() {
   isRecordingTipShortcut = false;
   syncTipShortcutUi();
   renderFsrsOptimizerSettingsUi();
-  const resetPassEl = document.getElementById('setting-reset-passcode');
-  if (resetPassEl) resetPassEl.value = state.settings.resetPasscode || '';
+  renderSecuritySettingsUi();
+  renderNasSettingsUi();
   document.getElementById('setting-simulate').value = state.settings.simulateFailure || 'none';
   document.getElementById('setting-speech-lang').value = state.settings.speechLang || 'en-GB';
   document.getElementById('setting-speech-rate').value = state.settings.speechRate || 0.95;
@@ -5396,8 +5589,8 @@ function renderWidgetGlassSettingsUi() {
       streakPreview.style.background = dynSmallBg;
       streakPreview.style.color = '#1C1B18';
     }
-  } else if (cfg.tone === 'paper' || cfg.tone === 'mist') {
-    const baseRgb = cfg.tone === 'paper' ? '246, 244, 238' : '233, 236, 239';
+  } else if (cfg.tone === 'white' || cfg.tone === 'paper' || cfg.tone === 'mist') {
+    const baseRgb = cfg.tone === 'white' ? '255, 255, 255' : cfg.tone === 'paper' ? '246, 244, 238' : '233, 236, 239';
     vocabWidgetPreviews.forEach((el) => {
       el.style.background = `rgba(${baseRgb}, ${previewAlpha})`;
       el.style.color = resolvedTheme.textHex;
@@ -5506,8 +5699,8 @@ function saveSettingsFromModal({ silent = false } = {}) {
   if (customCtxInput && typeof uxAssistantController?.setCustomContext === 'function') {
     uxAssistantController.setCustomContext(customCtxInput.value || '');
   }
-  const resetPassVal = document.getElementById('setting-reset-passcode')?.value;
-  if (resetPassVal !== undefined) state.settings.resetPasscode = String(resetPassVal || '').trim();
+  const lockEl = document.getElementById('setting-app-lock-enabled');
+  if (lockEl) state.settings.appLockEnabled = Boolean(lockEl.checked);
   if (prevGemini !== state.settings.geminiApiKey) {
     clearCachedGeminiSurface(state.settings.geminiApiKey);
     ui._shownCloudTtsFallbackHint = false;
@@ -5673,8 +5866,19 @@ function renderStreakPage() {
   const selDateObj = parseLocalDateKey(detail.key);
   const detailHeading = `${STREAK_WEEKDAYS_LONG[selDateObj.getDay()]}, ${selDateObj.getDate()}. ${STREAK_MONTH_NAMES[selDateObj.getMonth()]}`;
 
+  const translationByWord = new Map();
+  for (const v of vocabList || []) {
+    if (v?.word && v?.translation) {
+      translationByWord.set(String(v.word).trim().toLowerCase(), String(v.translation).trim());
+    }
+  }
   const wordsHtml = detail.words.length
-    ? `<ul class="streak-detail-words">${detail.words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`
+    ? `<ul class="streak-detail-words">${detail.words
+        .map((w) => {
+          const tr = translationByWord.get(String(w).trim().toLowerCase());
+          return `<li>${escapeHtml(w)}${tr ? ` <span class="muted">— ${escapeHtml(tr)}</span>` : ''}</li>`;
+        })
+        .join('')}</ul>`
     : '';
 
   stage.innerHTML = `
@@ -5782,6 +5986,8 @@ function openStatsModal() {
 
   let activeCount = 0;
   let passiveKnownCount = 0;
+  const tempoMedianSec = calcMedianSec(loadTempoSamples());
+  const slowCorrectWords = [];
 
   for (const w of vocab) {
     const entry = state.progress[w.id];
@@ -5793,6 +5999,15 @@ function openStatsModal() {
     if ((entry?.timesAgain || 0) > 0 && !isMastered) hard++;
     if (entry?.vocabScope === 'active') activeCount++;
     else if (isMastered || isLearning) passiveKnownCount++;
+
+    const lastSec = Number(entry?.lastRetrievalSec);
+    if (entry?.isLastSlowCorrect || (Number.isFinite(lastSec) && lastSec > tempoMedianSec * 1.8 && (entry?.slowCorrectCount || 0) > 0)) {
+      slowCorrectWords.push({
+        word: w.word,
+        sec: Number.isFinite(lastSec) && lastSec > 0 ? lastSec : null,
+        count: Number(entry?.slowCorrectCount || 1),
+      });
+    }
 
     const mn = (state.customMnemonics?.[w.id] || w.mnemonic || '').toLowerCase();
     if (mn.includes('falscher freund')) {
@@ -5868,6 +6083,21 @@ function openStatsModal() {
         <small>Falsche Freunde</small>
       </div>
     </div>
+
+    ${slowCorrectWords.length
+      ? `<div class="settings-section">
+      <h3>Wackelige Karten (${slowCorrectWords.length})</h3>
+      <p class="muted" style="margin:0 0 8px;">Richtig beantwortet, aber über 1,8× deinem Median (${tempoMedianSec.toFixed(1).replace('.', ',')} s). FSRS bleibt unverändert.</p>
+      <div class="btn-row" style="flex-wrap:wrap;gap:6px;">
+        ${slowCorrectWords
+          .slice()
+          .sort((a, b) => (b.sec || 0) - (a.sec || 0))
+          .slice(0, 8)
+          .map((item) => `<span class="nas-vault-chip">${escapeHtml(item.word)}${item.sec ? ` · ${item.sec.toFixed(1).replace('.', ',')} s` : ''}</span>`)
+          .join('')}
+      </div>
+    </div>`
+      : ''}
 
     <div class="settings-section">
       <h3>7-Tage FSRS-6 Wiederholungs-Vorschau</h3>
@@ -6056,6 +6286,8 @@ function renderFolders() {
         } else {
           ui.activeFolderId = folderId;
         }
+        const folderLevels = inferCefrLevelsFromFolderId(ui.activeFolderId);
+        if (folderLevels.length) ensureOxfordLevelsLoaded({ levels: folderLevels });
         renderFolders();
       },
       onSelectFolder: (folderId, opts = {}) => {
@@ -6066,9 +6298,13 @@ function renderFolders() {
           const inp = document.getElementById('folder-search-input');
           if (inp) inp.value = '';
         }
+        const folderLevels = inferCefrLevelsFromFolderId(folderId);
+        if (folderLevels.length) ensureOxfordLevelsLoaded({ levels: folderLevels });
         renderFolders();
       },
       onTrainFolderDaily: (folderId) => {
+        const folderLevels = inferCefrLevelsFromFolderId(folderId);
+        if (folderLevels.length) ensureOxfordLevelsLoaded({ levels: folderLevels });
         state.settings.dailyFolderId = folderId;
         state.settings.selectedLevels = [...CEFR_LEVELS];
         ensureDailyDeck(true);
@@ -6512,7 +6748,11 @@ function applyUnifiedBackupSnapshot(parsed, sourceLabel = 'Backup') {
   }
   if (parsed.streak) state.streak = parsed.streak;
   if (parsed.abiturProgress && typeof parsed.abiturProgress === 'object') {
-    localStorage.setItem('oxford5000_abitur_progress_v1', JSON.stringify(parsed.abiturProgress));
+    try {
+      localStorage.setItem('oxford5000_abitur_progress_v1', JSON.stringify(parsed.abiturProgress));
+    } catch {
+      // ignore storage quota errors
+    }
     abiturController.reloadFromStorage();
   }
   if (parsed.antiShelfHelp && typeof parsed.antiShelfHelp === 'object') {
@@ -6545,6 +6785,7 @@ function applyUnifiedBackupSnapshot(parsed, sourceLabel = 'Backup') {
     fsrsOptimizerController.init();
   }
   persistState();
+  ensureOxfordLevelsLoaded({ wordIds: collectReferencedOxfordWordIds(), rerender: true });
   ensureDailyDeck(true);
   renderAll();
   dailyLoopController.syncSamsungWidget();
@@ -6568,6 +6809,231 @@ initQuickShareController({
   applyFullSnapshot: applyUnifiedBackupSnapshot,
   showToast,
 });
+
+// ---------- NAS-Sync, Passwort & App-Sperre ----------
+const nasSyncController = createNasSyncController({
+  getState: () => state,
+  persistState,
+  collectFullSnapshot: collectUnifiedBackupSnapshot,
+  applyFullSnapshot: applyUnifiedBackupSnapshot,
+  onStatusChange: () => renderNasSettingsUi(),
+  showToast,
+});
+
+function renderSecuritySettingsUi() {
+  const custom = hasCustomPasscode(state.settings);
+  const statusEl = document.getElementById('security-passcode-status');
+  if (statusEl) {
+    statusEl.textContent = custom
+      ? 'Eigenes Passwort aktiv. Zum Ändern zuerst das aktuelle Passwort eingeben.'
+      : 'Standard-Passwort aktiv: LÖSCHEN. Lege ein eigenes Passwort fest.';
+  }
+  ['setting-current-passcode', 'setting-reset-passcode'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const curEl = document.getElementById('setting-current-passcode');
+  if (curEl) curEl.classList.toggle('hidden', !custom);
+  const clearBtn = document.getElementById('clear-passcode-btn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !custom);
+  const lockEl = document.getElementById('setting-app-lock-enabled');
+  if (lockEl) lockEl.checked = Boolean(state.settings.appLockEnabled);
+}
+
+function setPasscodeError(msg) {
+  const el = document.getElementById('security-passcode-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+function handleSavePasscode() {
+  const cur = document.getElementById('setting-current-passcode')?.value || '';
+  const next = String(document.getElementById('setting-reset-passcode')?.value || '').trim();
+  if (hasCustomPasscode(state.settings) && !verifyAppPasscode(cur, state.settings)) {
+    setPasscodeError('Das aktuelle Passwort stimmt nicht.');
+    return;
+  }
+  if (next.length < 4) {
+    setPasscodeError('Das neue Passwort braucht mindestens 4 Zeichen.');
+    return;
+  }
+  state.settings.appPasscodeHash = hashAppPasscode(next);
+  state.settings.resetPasscode = '';
+  persistState();
+  setPasscodeError('');
+  renderSecuritySettingsUi();
+  showToast('Passwort gespeichert');
+}
+
+function handleClearPasscode() {
+  const cur = document.getElementById('setting-current-passcode')?.value || '';
+  if (hasCustomPasscode(state.settings) && !verifyAppPasscode(cur, state.settings)) {
+    setPasscodeError('Zum Zurücksetzen bitte das aktuelle Passwort eingeben.');
+    return;
+  }
+  state.settings.appPasscodeHash = '';
+  state.settings.resetPasscode = '';
+  state.settings.appLockEnabled = false;
+  persistState();
+  setPasscodeError('');
+  renderSecuritySettingsUi();
+  showToast('Passwort auf Standard zurückgesetzt');
+}
+
+function renderNasSettingsUi() {
+  const sum = nasSyncController.getStatusSummary();
+  const cfg = nasSyncController.getNasConfig();
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = v;
+  };
+  setVal('nas-server-url', cfg.serverUrl);
+  setVal('nas-username', cfg.username);
+  const auto = document.getElementById('nas-auto-sync');
+  if (auto) auto.checked = Boolean(cfg.autoSync);
+  const useKeys = document.getElementById('nas-use-server-keys');
+  if (useKeys) useKeys.checked = cfg.useServerKeys !== false;
+  const pill = document.getElementById('nas-status-pill');
+  if (pill) {
+    pill.textContent = sum.isSyncing
+      ? 'Synchronisiere …'
+      : sum.loggedIn
+        ? `Verbunden als ${sum.username}`
+        : sum.configured
+          ? 'Nicht angemeldet'
+          : 'Nicht verbunden';
+    pill.classList.toggle('is-online', Boolean(sum.loggedIn));
+  }
+  const err = document.getElementById('nas-error-text');
+  if (err) {
+    err.textContent = sum.lastError || '';
+    err.classList.toggle('hidden', !sum.lastError);
+  }
+  const chips = document.getElementById('nas-vault-chips');
+  if (chips) {
+    const labels = { gemini: 'Gemini', googleTts: 'Google TTS', openai: 'OpenAI', anthropic: 'Anthropic', elevenlabs: 'ElevenLabs' };
+    const vault = sum.serverKeyVault || {};
+    chips.innerHTML = Object.entries(labels)
+      .map(([k, l]) => `<span class="nas-vault-chip${vault[k] ? ' is-set' : ''}">${l}${vault[k] ? ' ✓' : ''}</span>`)
+      .join('');
+  }
+  const nameEl = document.getElementById('settings-account-name');
+  const subEl = document.getElementById('settings-account-sub');
+  const avatar = document.getElementById('settings-account-avatar');
+  if (nameEl) nameEl.textContent = sum.loggedIn ? sum.username : 'Dieses Gerät';
+  if (subEl) subEl.textContent = sum.loggedIn ? 'NAS verbunden' : 'Lokal gespeichert';
+  if (avatar) avatar.textContent = (sum.loggedIn ? sum.username : 'V').slice(0, 1).toUpperCase();
+}
+
+function showAppLoginGate() {
+  const gate = document.getElementById('app-login-gate');
+  if (!gate) return;
+  const cfg = nasSyncController.getNasConfig();
+  const useNas = Boolean(cfg.serverUrl && cfg.username);
+  const userEl = document.getElementById('app-login-username-input');
+  const passEl = document.getElementById('app-login-password-input');
+  const errEl = document.getElementById('app-login-error');
+  if (userEl) {
+    userEl.classList.toggle('hidden', !useNas);
+    userEl.value = cfg.username || '';
+  }
+  if (passEl) passEl.value = '';
+  if (errEl) errEl.classList.add('hidden');
+  gate.classList.remove('hidden');
+  setTimeout(() => passEl?.focus(), 50);
+}
+
+async function submitAppLogin() {
+  const gate = document.getElementById('app-login-gate');
+  const errEl = document.getElementById('app-login-error');
+  const pass = document.getElementById('app-login-password-input')?.value || '';
+  const cfg = nasSyncController.getNasConfig();
+  const fail = (m) => {
+    if (errEl) {
+      errEl.textContent = m;
+      errEl.classList.remove('hidden');
+    }
+  };
+  let ok = false;
+  if (cfg.serverUrl && cfg.username) {
+    const user = document.getElementById('app-login-username-input')?.value || cfg.username;
+    const res = await nasSyncController.login({ serverUrl: cfg.serverUrl, username: user, password: pass });
+    ok = Boolean(res?.ok);
+    if (!ok && hasCustomPasscode(state.settings) && verifyAppPasscode(pass, state.settings)) ok = true;
+    if (!ok) fail(res?.error || 'Anmeldung fehlgeschlagen.');
+  } else {
+    ok = verifyAppPasscode(pass, state.settings);
+    if (!ok) fail('Passwort stimmt nicht.');
+  }
+  if (ok) {
+    try { sessionStorage.setItem('vocabeln_session_unlocked', '1'); } catch { /* ignore */ }
+    gate?.classList.add('hidden');
+  }
+}
+
+function initNasAndSecurityUi() {
+  document.getElementById('settings-search-input')?.addEventListener('input', (e) => filterSettingsBySearch(e.target.value));
+  document.getElementById('save-passcode-btn')?.addEventListener('click', handleSavePasscode);
+  document.getElementById('clear-passcode-btn')?.addEventListener('click', handleClearPasscode);
+  document.getElementById('lock-app-now-btn')?.addEventListener('click', () => {
+    try { sessionStorage.removeItem('vocabeln_session_unlocked'); } catch { /* ignore */ }
+    showAppLoginGate();
+  });
+  const readNas = () => ({
+    serverUrl: document.getElementById('nas-server-url')?.value || '',
+    username: document.getElementById('nas-username')?.value || '',
+    password: document.getElementById('nas-password')?.value || '',
+  });
+  document.getElementById('nas-probe-btn')?.addEventListener('click', async () => {
+    const { serverUrl } = readNas();
+    const res = await nasSyncController.probeServer(serverUrl);
+    showToast(res?.ok ? 'Server erreichbar' : res?.error || 'Server nicht erreichbar');
+    renderNasSettingsUi();
+  });
+  document.getElementById('nas-login-btn')?.addEventListener('click', async () => {
+    const f = readNas();
+    const res = await nasSyncController.login({ ...f, registerFirstAdmin: true });
+    if (res?.ok) {
+      const pw = document.getElementById('nas-password');
+      if (pw) pw.value = '';
+      showToast('Am NAS angemeldet');
+    } else {
+      showToast(res?.error || 'Anmeldung fehlgeschlagen');
+    }
+    renderNasSettingsUi();
+  });
+  document.getElementById('nas-logout-btn')?.addEventListener('click', () => {
+    nasSyncController.logout();
+    renderNasSettingsUi();
+  });
+  document.getElementById('nas-sync-now-btn')?.addEventListener('click', async () => {
+    const res = await nasSyncController.syncNow();
+    if (res && res.ok === false) showToast(res.error || 'Sync fehlgeschlagen');
+    renderNasSettingsUi();
+  });
+  document.getElementById('nas-auto-sync')?.addEventListener('change', (e) => nasSyncController.updateNasConfig({ autoSync: e.target.checked }));
+  document.getElementById('nas-use-server-keys')?.addEventListener('change', (e) => nasSyncController.updateNasConfig({ useServerKeys: e.target.checked }));
+  document.getElementById('nas-upload-keys-btn')?.addEventListener('click', async () => {
+    const res = await nasSyncController.uploadKeysToVault({
+      geminiApiKey: document.getElementById('key-gemini')?.value || '',
+      googleTtsApiKey: document.getElementById('key-google-tts')?.value || '',
+      openaiApiKey: document.getElementById('key-openai')?.value || '',
+      anthropicApiKey: document.getElementById('key-anthropic')?.value || '',
+      elevenlabsApiKey: document.getElementById('key-elevenlabs')?.value || '',
+    });
+    showToast(res?.ok ? 'Schlüssel im Server-Tresor gespeichert' : res?.error || 'Fehlgeschlagen');
+    renderNasSettingsUi();
+  });
+  document.getElementById('app-login-submit-btn')?.addEventListener('click', submitAppLogin);
+  document.getElementById('app-login-password-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitAppLogin();
+  });
+  renderNasSettingsUi();
+  let unlocked = false;
+  try { unlocked = sessionStorage.getItem('vocabeln_session_unlocked') === '1'; } catch { /* ignore */ }
+  if (state.settings.appLockEnabled && !unlocked) showAppLoginGate();
+}
 
 const uxAssistantController = createUxAssistantController({
   getSettings: () => state.settings,
@@ -8067,6 +8533,7 @@ function wireStaticEvents() {
   // Folder Tree Tab Controls
   document.getElementById('folder-search-input')?.addEventListener('input', (e) => {
     ui.folderSearchQuery = e.target.value;
+    if (ui.folderSearchQuery.trim()) ensureOxfordLevelsLoaded({ levels: ['ALL'] });
     renderFolders();
   });
   document.getElementById('folders-new-word-btn')?.addEventListener('click', () => {
@@ -8121,6 +8588,7 @@ function wireStaticEvents() {
   });
   document.getElementById('triage-preset-b2c1')?.addEventListener('click', () => {
     ui.triageLevels = ['B2', 'C1'];
+    ensureOxfordLevelsLoaded({ levels: ui.triageLevels });
     renderTriage();
   });
   document.getElementById('triage-preset-a1a2').addEventListener('click', () => {
@@ -8129,10 +8597,12 @@ function wireStaticEvents() {
   });
   document.getElementById('triage-preset-b1b2').addEventListener('click', () => {
     ui.triageLevels = ['B1', 'B2'];
+    ensureOxfordLevelsLoaded({ levels: ui.triageLevels });
     renderTriage();
   });
   document.getElementById('triage-preset-all').addEventListener('click', () => {
     ui.triageLevels = [...CEFR_LEVELS];
+    ensureOxfordLevelsLoaded({ levels: ['ALL'] });
     renderTriage();
   });
   document.getElementById('triage-undo-btn').addEventListener('click', undoTriage);
@@ -8141,6 +8611,7 @@ function wireStaticEvents() {
   document.getElementById('manager-search').addEventListener('input', (e) => {
     ui.managerQuery = e.target.value;
     ui.managerVisibleCount = 40;
+    if (ui.managerQuery.trim()) ensureOxfordLevelsLoaded({ levels: ['ALL'] });
     renderManager();
   });
   document.getElementById('manager-search').addEventListener('keydown', (e) => {
@@ -8248,6 +8719,7 @@ function wireStaticEvents() {
     ui.managerLevel = e.target.value;
     ui.managerVisibleCount = 25;
     ui.managerFrVisibleCount = 25;
+    if (ui.managerLevel) ensureOxfordLevelsLoaded({ levels: [ui.managerLevel] });
     renderManager();
   });
   document.getElementById('manager-pos-select').addEventListener('change', (e) => {
@@ -9265,6 +9737,9 @@ function wireStaticEvents() {
   // Haptisches Feedback (Vibrationen) in Einstellungen
   const applyHapticsSetting = (level, { announce = true } = {}) => {
     const norm = normalizeHapticLevel(level);
+    if (norm !== 'off') {
+      state.settings.hapticsPreferred = norm;
+    }
     state.settings.haptics = norm;
     setHapticLevel(norm);
     persistState();
@@ -9273,12 +9748,13 @@ function wireStaticEvents() {
       triggerHaptic('select', { level: norm, force: true });
     }
     if (announce) {
-      const labels = { off: 'Aus', soft: 'Sanft', strong: 'Deutlich' };
-      showToast(`Haptisches Feedback: ${labels[norm] || norm}`);
+      const labels = { off: 'Ausgeschaltet', soft: 'Ein (Sanft)', strong: 'Ein (Deutlich)' };
+      showToast(`Vibration: ${labels[norm] || norm}`);
     }
   };
   document.getElementById('setting-haptics-enabled')?.addEventListener('change', (e) => {
-    applyHapticsSetting(e.target.checked ? 'soft' : 'off');
+    const preferred = state.settings.hapticsPreferred === 'strong' ? 'strong' : 'soft';
+    applyHapticsSetting(e.target.checked ? preferred : 'off');
   });
   document.querySelectorAll('#haptics-level-group .haptics-seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -9287,11 +9763,14 @@ function wireStaticEvents() {
   });
   document.getElementById('test-haptics-btn')?.addEventListener('click', () => {
     const lvl = normalizeHapticLevel(state.settings.haptics);
-    const effective = lvl === 'off' ? 'soft' : lvl;
-    const fired = triggerHaptic('success', { level: effective, force: true });
+    if (lvl === 'off') {
+      showToast('Vibration ist ausgeschaltet — schalte sie oben ein, um sie zu testen.');
+      return;
+    }
+    const fired = triggerHaptic('success', { level: lvl, force: true });
     showToast(
       fired
-        ? `Vibration ausgelöst (${effective === 'strong' ? 'Deutlich' : 'Sanft'})`
+        ? `Vibration ausgelöst (${lvl === 'strong' ? 'Deutlich' : 'Sanft'})`
         : 'Dieses Gerät/Browser unterstützt keine Vibration — auf Android aktiv.'
     );
   });
@@ -10125,7 +10604,7 @@ function wireStaticEvents() {
         if (ackBox) ackBox.checked = false;
         if (next1Btn) next1Btn.disabled = true;
       } else if (step === 2) {
-        const hasCustom = Boolean(String(state.settings.resetPasscode || '').trim());
+        const hasCustom = hasCustomPasscode(state.settings);
         if (passHint) {
           passHint.textContent = hasCustom
             ? 'Bitte gib dein festgelegtes Lösch-Passwort ein:'
@@ -10179,9 +10658,8 @@ function wireStaticEvents() {
 
     const verifyPassAndAdvance = () => {
       const entered = String(passInput?.value || '').trim();
-      const customPass = String(state.settings.resetPasscode || '').trim();
-      const expected = customPass || 'LÖSCHEN';
-      const matches = customPass ? entered === expected : entered.toUpperCase() === expected;
+      const customPass = hasCustomPasscode(state.settings);
+      const matches = verifyAppPasscode(entered, state.settings);
       if (!matches) {
         if (passErr) {
           passErr.textContent = customPass
@@ -10549,6 +11027,7 @@ async function init() {
   await Promise.all([loadGrammarRules(), loadGrammarChapters()]);
   learnerProfileController.refresh();
   wireStaticEvents();
+  initNasAndSecurityUi();
   initFirebaseApp().catch(() => {});
   let openWidgetSettingsOnStart = false;
   try {

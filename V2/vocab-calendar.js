@@ -16,10 +16,12 @@ import {
   planDailyNewWordsForDate,
 } from './sweet-spot.js';
 
+import { getLogicalDateKey } from './streak-service.js';
+
 export const VOCAB_CALENDAR_STORAGE_KEY = 'vocabeln_calendar_log_v1';
 
-function getTodayKey(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export function getTodayKey(date = new Date()) {
+  return getLogicalDateKey(date);
 }
 
 function escapeHtml(str) {

@@ -892,28 +892,50 @@
     <div class="toast hidden" id="app-toast" role="status" aria-live="polite"></div>
 
     <!-- ==================== MODAL: EINSTELLUNGEN & SPRACHDIENSTE ==================== -->
+    <div class="app-login-gate hidden" id="app-login-gate" role="dialog" aria-modal="true" aria-label="Anmeldung">
+      <div class="app-login-card">
+        <div class="app-login-head"><span class="app-login-logo" aria-hidden="true">V</span><h2>Vocabeln</h2><p class="muted">Bitte anmelden, um fortzufahren.</p></div>
+        <input type="text" id="app-login-username-input" placeholder="Benutzername" autocomplete="username" />
+        <input type="password" id="app-login-password-input" placeholder="Passwort" autocomplete="current-password" />
+        <p class="security-inline-error hidden" id="app-login-error"></p>
+        <button type="button" class="btn btn-primary" id="app-login-submit-btn">Entsperren</button>
+      </div>
+    </div>
     <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <div class="modal-header">
-          <div>
-            <h2>Einstellungen &amp; Sprachdienste</h2>
-            <p class="muted">
-              Verbinde deine eigenen API-Schlüssel – bei Limits wechselt die App automatisch zum nächsten Dienst.
-            </p>
+      <div class="modal-card settings-shell-card">
+        <aside class="settings-sidebar">
+          <div class="settings-search-wrap">
+            <input type="search" id="settings-search-input" placeholder="Einstellungen suchen" autocomplete="off" aria-label="Einstellungen durchsuchen" />
           </div>
-          <button type="button" class="icon-btn" id="close-settings-btn" aria-label="Schließen">
-            ×
-          </button>
+          <nav class="settings-sidebar-nav" id="settings-tabs-bar" role="tablist" aria-label="Einstellungs-Bereiche">
+            <span class="settings-nav-group-label">App</span>
+            <button type="button" class="settings-tab-btn active" data-settings-tab="general" role="tab" aria-selected="true">Allgemein &amp; Design</button>
+            <button type="button" class="settings-tab-btn" data-settings-tab="learning" role="tab" aria-selected="false">Lernen &amp; SRS</button>
+            <button type="button" class="settings-tab-btn" data-settings-tab="widgets" role="tab" aria-selected="false">Widgets</button>
+            <span class="settings-nav-group-label">Dienste</span>
+            <button type="button" class="settings-tab-btn" data-settings-tab="ai" role="tab" aria-selected="false">KI &amp; Stimme</button>
+            <button type="button" class="settings-tab-btn" data-settings-tab="server" role="tab" aria-selected="false">NAS &amp; Sync</button>
+            <span class="settings-nav-group-label">Sicherheit</span>
+            <button type="button" class="settings-tab-btn" data-settings-tab="security" role="tab" aria-selected="false">Passwort &amp; Daten</button>
+          </nav>
+          <div class="settings-account-footer" id="settings-account-footer">
+            <span class="settings-account-avatar" id="settings-account-avatar" aria-hidden="true">V</span>
+            <div class="settings-account-meta">
+              <strong id="settings-account-name">Dieses Gerät</strong>
+              <small id="settings-account-sub">Lokal gespeichert</small>
+            </div>
+          </div>
+        </aside>
+        <div class="settings-main-pane">
+        <div class="settings-pane-header">
+          <div>
+            <h2 id="settings-active-page-title">Allgemein &amp; Design</h2>
+            <p class="muted" id="settings-active-page-desc"></p>
+          </div>
+          <button type="button" class="icon-btn" id="close-settings-btn" aria-label="Schließen">×</button>
         </div>
 
-        <div class="settings-tabs-bar" id="settings-tabs-bar" role="tablist" aria-label="Einstellungs-Bereiche">
-          <button type="button" class="settings-tab-btn active" data-settings-tab="general" role="tab" aria-selected="true">Allgemein &amp; Design</button>
-          <button type="button" class="settings-tab-btn" data-settings-tab="learning" role="tab" aria-selected="false">Lernen &amp; SRS</button>
-          <button type="button" class="settings-tab-btn" data-settings-tab="ai" role="tab" aria-selected="false">KI &amp; Stimme</button>
-          <button type="button" class="settings-tab-btn" data-settings-tab="widgets" role="tab" aria-selected="false">Widgets &amp; Backup</button>
-        </div>
-
-        <div class="modal-body">
+        <div class="modal-body settings-pane-body">
           <!-- SEITE 1: ALLGEMEIN & DESIGN -->
           <div class="settings-tab-page" id="settings-page-general" data-settings-page="general">
             <div class="settings-section">
@@ -1075,7 +1097,7 @@
                     <strong>Vibrationen bei Tastendruck</strong>
                     <small>Spürbare haptische Rückmeldung beim Drücken von Buttons, Tabs und FSRS-Bewertungen.</small>
                   </span>
-                  <input type="checkbox" id="setting-haptics-enabled" checked />
+                  <input type="checkbox" id="setting-haptics-enabled" data-haptic="off" checked />
                 </label>
                 <div class="appearance-row" style="margin-top:6px;">
                   <div class="appearance-row-label">
@@ -1083,7 +1105,7 @@
                     <small>Auf Android-Geräten &amp; unterstützten Browsern</small>
                   </div>
                   <div class="haptics-level-group" id="haptics-level-group" role="radiogroup" aria-label="Vibrationsstärke wählen">
-                    <button type="button" class="haptics-seg-btn" data-haptic-level="off" role="radio" aria-checked="false">Aus</button>
+                    <button type="button" class="haptics-seg-btn" data-haptic-level="off" data-haptic="off" role="radio" aria-checked="false">Aus</button>
                     <button type="button" class="haptics-seg-btn active" data-haptic-level="soft" role="radio" aria-checked="true">Sanft</button>
                     <button type="button" class="haptics-seg-btn" data-haptic-level="strong" role="radio" aria-checked="false">Deutlich</button>
                   </div>
@@ -1757,9 +1779,10 @@
               </label>
 
               <div class="widget-glass-tone-group" id="widget-glass-tone-group" role="radiogroup" aria-label="Widget-Farbton wählen">
+                <button type="button" class="widget-tone-btn" data-widget-tone="white" role="radio" aria-checked="false">Weiß</button>
                 <button type="button" class="widget-tone-btn" data-widget-tone="paper" role="radio" aria-checked="false">Papier</button>
                 <button type="button" class="widget-tone-btn" data-widget-tone="mist" role="radio" aria-checked="false">Nebel</button>
-                <button type="button" class="widget-tone-btn active" data-widget-tone="obsidian" role="radio" aria-checked="true">Obsidian</button>
+                <button type="button" class="widget-tone-btn active" data-widget-tone="obsidian" role="radio" aria-checked="true">Schwarz</button>
               </div>
 
               <div class="widget-glass-target-tabs" id="widget-glass-target-tabs" role="tablist" aria-label="Widget auswählen">
@@ -1887,6 +1910,58 @@
               </p>
             </div>
 
+                      </div>
+
+          <div class="settings-tab-page hidden" id="settings-page-server" data-settings-page="server">
+            <div class="settings-section">
+              <h3>NAS- / Heimserver</h3>
+              <p class="muted">Optional: Verbinde Vocabeln mit deinem eigenen Server (z. B. Synology/QNAP mit Node). Er synchronisiert Lernstände und verwahrt API-Schlüssel zentral.</p>
+              <div class="nas-form-grid">
+                <label class="field-row"><span class="muted">Server-Adresse</span>
+                  <input type="url" id="nas-server-url" placeholder="http://192.168.1.20:5173" autocomplete="off" /></label>
+                <label class="field-row"><span class="muted">Benutzername</span>
+                  <input type="text" id="nas-username" autocomplete="username" /></label>
+                <label class="field-row"><span class="muted">Passwort</span>
+                  <input type="password" id="nas-password" autocomplete="current-password" /></label>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="nas-probe-btn">Verbindung prüfen</button>
+                <button type="button" class="btn btn-primary btn-sm" id="nas-login-btn">Anmelden</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="nas-sync-now-btn">Jetzt synchronisieren</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="nas-logout-btn">Abmelden</button>
+              </div>
+              <p><span class="nas-status-pill" id="nas-status-pill">Nicht verbunden</span></p>
+              <p class="muted security-inline-error hidden" id="nas-error-text"></p>
+              <label class="checkbox-row"><input type="checkbox" id="nas-auto-sync" /> Automatisch synchronisieren</label>
+              <label class="checkbox-row"><input type="checkbox" id="nas-use-server-keys" checked /> Schlüssel vom Server verwenden</label>
+              <div class="nas-vault-grid" id="nas-vault-chips"></div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="nas-upload-keys-btn">Meine Schlüssel in den Server-Tresor legen</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-tab-page hidden" id="settings-page-security" data-settings-page="security">
+            <div class="settings-section">
+              <h3>Passwort</h3>
+              <p class="muted" id="security-passcode-status">Standard-Passwort: LÖSCHEN</p>
+              <div class="security-passcode-grid">
+                <input type="password" id="setting-current-passcode" placeholder="Aktuelles Passwort" autocomplete="current-password" />
+                <input type="password" id="setting-reset-passcode" placeholder="Neues Passwort" autocomplete="new-password" />
+              </div>
+              <p class="security-inline-error hidden" id="security-passcode-error"></p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary btn-sm" id="save-passcode-btn">Passwort speichern</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="clear-passcode-btn">Auf Standard zurücksetzen</button>
+              </div>
+            </div>
+            <div class="settings-section">
+              <h3>App-Sperre</h3>
+              <label class="checkbox-row"><input type="checkbox" id="setting-app-lock-enabled" /> Beim App-Start Anmeldung verlangen</label>
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="lock-app-now-btn">Jetzt sperren</button>
+              </div>
+            </div>
             <div class="settings-section danger-zone">
               <h3>Daten, Backup &amp; Zurücksetzen</h3>
               <p class="muted" id="settings-storage-summary" style="margin-bottom:0.65rem;">
@@ -1902,8 +1977,8 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="import-progress-btn">
                   Backup-Datei wählen
                 </button>
-                <button type="button" class="btn btn-secondary btn-sm" id="share-backup-btn">
-                  Quick Share / Bluetooth
+                <button type="button" class="btn btn-primary btn-sm" id="share-backup-btn">
+                  Quick Share (Lernstand teilen)
                 </button>
                 <input type="file" id="import-progress-file" accept=".json,application/json" class="hidden" />
                 <button type="button" class="btn btn-secondary btn-sm" id="quick-share-open-btn">
@@ -1916,19 +1991,17 @@
                   Gesamten Lernfortschritt löschen
                 </button>
               </div>
-              <div class="field-row" style="margin-top:0.75rem;">
-                <label for="setting-reset-passcode" class="muted" style="font-size:12px;">Lösch-Passwort (optional, Standard: LÖSCHEN)</label>
-                <input type="password" id="setting-reset-passcode" placeholder="Eigenes Passwort zum Schutz vor Versehen" autocomplete="new-password" style="max-width:260px;" />
-              </div>
             </div>
+
           </div>
         </div>
 
-        <div class="modal-footer">
+        <div class="modal-footer settings-pane-footer">
           <span class="settings-version-footer">Vocabeln <span id="app-version-badge">v2.4.0</span></span>
           <button type="button" class="btn btn-primary" id="save-settings-btn">
             Speichern &amp; schließen
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -2184,6 +2257,25 @@
             <h3>Geräte in der Nähe</h3>
             <div id="qs-peer-list" class="clean-vocab-list"></div>
           </div>
+          <div class="settings-section">
+            <h3>Direkt per Adresse koppeln (WLAN / Hotspot)</h3>
+            <p class="muted" id="qs-own-endpoint" style="margin:0 0 8px;font-size:12px;">
+              Eigene Adresse wird ermittelt…
+            </p>
+            <div class="btn-row" style="gap:8px;align-items:center;">
+              <input
+                type="text"
+                id="qs-manual-host-input"
+                placeholder="z. B. 192.168.1.42:48123"
+                autocomplete="off"
+                inputmode="url"
+                style="flex:1 1 180px;min-width:0;"
+              />
+              <button type="button" class="btn btn-primary btn-sm" id="qs-manual-connect-btn">
+                Koppeln &amp; abgleichen
+              </button>
+            </div>
+          </div>
           <div class="settings-section" style="margin-bottom:0;">
             <h3>Verknüpfte Geräte (automatischer Abgleich)</h3>
             <p class="muted" style="margin:0 0 8px;">Verknüpfte Geräte gleichen Lernstände automatisch im Hintergrund ab und führen beide zusammen, ohne etwas zu überschreiben.</p>
@@ -2192,7 +2284,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" id="qs-refresh-btn">Neu suchen</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="qs-fallback-share-btn">Als Datei teilen</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="qs-fallback-share-btn">Per Quick Share senden</button>
         </div>
       </div>
     </div>

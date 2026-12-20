@@ -8,6 +8,13 @@
  */
 
 export const WIDGET_TONE_PRESETS = Object.freeze({
+  white: Object.freeze({
+    id: 'white',
+    label: 'Weiß',
+    bgHex: '#FFFFFF',
+    textHex: '#111114',
+    mutedHex: '#4A4E58',
+  }),
   paper: Object.freeze({
     id: 'paper',
     label: 'Papier',
@@ -43,6 +50,41 @@ function normalizeHex(hex, fallback) {
   if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
   if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) return trimmed.toUpperCase();
   return fallback;
+}
+
+function hexToRgb(hex) {
+  const clean = normalizeHex(hex, '#141820').replace('#', '');
+  const rgbHex = clean.length === 8 ? clean.slice(2) : clean;
+  return {
+    r: parseInt(rgbHex.slice(0, 2), 16),
+    g: parseInt(rgbHex.slice(2, 4), 16),
+    b: parseInt(rgbHex.slice(4, 6), 16),
+  };
+}
+
+function rgbToHex(r, g, b) {
+  const to2 = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0').toUpperCase();
+  return `#${to2(r)}${to2(g)}${to2(b)}`;
+}
+
+export function computeRelativeLuminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const srgb = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+function blendHex(baseHex, targetHex, ratio) {
+  const t = Math.max(0, Math.min(1, ratio));
+  const a = hexToRgb(baseHex);
+  const b = hexToRgb(targetHex);
+  return rgbToHex(
+    a.r + (b.r - a.r) * t,
+    a.g + (b.g - a.g) * t,
+    a.b + (b.b - a.b) * t
+  );
 }
 
 function parseDueTimestamp(rawDue, fallbackFutureMs) {
@@ -84,13 +126,50 @@ export function resolveWidgetThemeFromAppearance(appearance = {}) {
     84
   );
 
+  let bgHex = normalizeHex(appearance.bgHex, preset.bgHex);
+  let textHex = normalizeHex(appearance.textHex, preset.textHex);
+  let mutedHex = normalizeHex(appearance.mutedHex, preset.mutedHex);
+
+  const rawWhite = appearance.whiteAlpha ?? appearance.large?.whiteAlpha;
+  const rawBlack = appearance.blackAlpha ?? appearance.large?.blackAlpha;
+  const hasSliders = rawWhite !== undefined || rawBlack !== undefined;
+  let sliderAdjusted = false;
+
+  if (!appearance.bgHex && hasSliders) {
+    const whiteAlpha = clampInt(rawWhite, 0, 100, toneKey === 'obsidian' ? 14 : 80);
+    const blackAlpha = clampInt(rawBlack, 0, 100, toneKey === 'obsidian' ? 72 : 8);
+    const presetLum = computeRelativeLuminance(preset.bgHex);
+
+    if (presetLum < 0.42 && whiteAlpha - blackAlpha >= 24) {
+      const ratio = Math.min(1, (whiteAlpha - blackAlpha) / 80);
+      bgHex = blendHex(preset.bgHex, '#FFFFFF', ratio);
+      sliderAdjusted = true;
+    } else if (presetLum >= 0.42 && blackAlpha - whiteAlpha >= 38) {
+      const ratio = Math.min(1, (blackAlpha - whiteAlpha) / 85);
+      bgHex = blendHex(preset.bgHex, '#141820', ratio);
+      sliderAdjusted = true;
+    }
+  }
+
+  const finalLum = computeRelativeLuminance(bgHex);
+  if (!appearance.textHex && (sliderAdjusted || Boolean(appearance.bgHex))) {
+    if (finalLum >= 0.42) {
+      textHex = '#111114';
+      mutedHex = '#4A4E58';
+    } else {
+      textHex = '#F5F2EB';
+      mutedHex = '#B2BAC8';
+    }
+  }
+
   return {
     dynamicWallpaper: Boolean(appearance.dynamicWallpaper),
     tone: toneKey,
-    bgHex: normalizeHex(appearance.bgHex, preset.bgHex),
+    bgHex,
     opacity: opacityPct,
-    textHex: normalizeHex(appearance.textHex, preset.textHex),
-    mutedHex: normalizeHex(appearance.mutedHex, preset.mutedHex),
+    textHex,
+    mutedHex,
+    isLightSurface: finalLum >= 0.42,
   };
 }
 

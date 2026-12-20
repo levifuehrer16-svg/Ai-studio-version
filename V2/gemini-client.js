@@ -62,6 +62,23 @@ let serverGeminiAvailable = isBrowserHttpOrigin();
 let serverStatusProbed = false;
 let serverStatusProbePromise = null;
 
+let remoteBaseUrl = '';
+let remoteAuthToken = '';
+
+export function configureRemoteApiServer({ baseUrl = '', authToken = '' } = {}) {
+  remoteBaseUrl = String(baseUrl || '').trim().replace(/\/+$/, '');
+  remoteAuthToken = String(authToken || '').trim();
+  serverStatusProbed = false;
+}
+
+export function resolveServerApiUrl(path) {
+  return remoteBaseUrl ? `${remoteBaseUrl}${path}` : path;
+}
+
+export function buildServerAuthHeaders(extra = {}) {
+  return remoteAuthToken ? { ...extra, Authorization: `Bearer ${remoteAuthToken}` } : { ...extra };
+}
+
 export function normalizeApiKey(raw) {
   return String(raw || '')
     .trim()
@@ -117,9 +134,9 @@ export async function refreshServerGeminiStatus({ force = false } = {}) {
 
   serverStatusProbePromise = (async () => {
     try {
-      const res = await fetch('/api/gemini/status', {
+      const res = await fetch(resolveServerApiUrl('/api/gemini/status'), {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: buildServerAuthHeaders({ Accept: 'application/json' }),
         cache: 'no-store',
       });
       if (res.ok) {
@@ -150,13 +167,14 @@ export function buildGeminiUrl(_surface, _model) {
 }
 
 export function buildGeminiStreamUrl() {
-  return '/api/gemini/stream';
+  return resolveServerApiUrl('/api/gemini/stream');
 }
 
 export function buildGeminiLiveWebSocketUrl() {
   if (typeof window === 'undefined' || !window.location) {
     return 'ws://127.0.0.1:3000/api/gemini/live';
   }
+  if (remoteBaseUrl) return `${remoteBaseUrl.replace(/^http/i, 'ws')}/api/gemini/live`;
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/api/gemini/live`;
 }
@@ -201,10 +219,10 @@ async function dispatchServerGeminiAttempt({ apiKey, model, body, timeoutMs }) {
     if (cleanKey) payload.apiKey = cleanKey;
 
     const res = await fetchWithAbort(
-      '/api/gemini',
+      resolveServerApiUrl('/api/gemini'),
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildServerAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       },
       timeoutMs
@@ -316,7 +334,7 @@ export async function geminiStreamText({
 
       const res = await fetch(buildGeminiStreamUrl(), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildServerAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
         signal: controller ? controller.signal : undefined,
       });
@@ -423,10 +441,10 @@ export async function googleCloudTtsSynthesize({
     if (cleanKey) reqBody.apiKey = cleanKey;
 
     const proxyRes = await fetchWithAbort(
-      '/api/google-tts',
+      resolveServerApiUrl('/api/google-tts'),
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildServerAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(reqBody),
       },
       timeoutMs

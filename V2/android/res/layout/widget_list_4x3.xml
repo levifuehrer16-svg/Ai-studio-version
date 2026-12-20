@@ -41,26 +41,26 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:fontFamily="monospace"
-                android:letterSpacing="0.06"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.05"
                 android:maxLines="1"
                 android:text="HEUTE 0/20 · 0T SERIE"
                 android:textColor="#A6AFBE"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_open_glass_settings_btn"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="monospace"
+                android:fontFamily="sans-serif-medium"
                 android:paddingLeft="8dp"
                 android:paddingTop="2dp"
                 android:paddingRight="2dp"
                 android:paddingBottom="2dp"
-                android:text="Glas"
+                android:text="Stil"
                 android:textColor="#A6AFBE"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <!-- Sub-Header -->
@@ -73,7 +73,8 @@
             android:maxLines="1"
             android:text="Problem- &amp; Tageswörter"
             android:textColor="#F5F2EB"
-            android:textSize="17sp" />
+            android:textSize="18.5sp"
+            android:textStyle="bold" />
 
         <!-- Scrollbare Vokabelliste mit dynamischen Top/Bottom-Fades -->
         <FrameLayout
@@ -88,7 +89,7 @@
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
                 android:divider="@null"
-                android:dividerHeight="3dp"
+                android:dividerHeight="4dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="10dp"
                 android:scrollbars="none" />
@@ -101,7 +102,7 @@
                 android:gravity="center"
                 android:text="Tippe zum Lernen starten"
                 android:textColor="#A6AFBE"
-                android:textSize="14sp"
+                android:textSize="15.5sp"
                 android:textStyle="italic"
                 android:visibility="gone" />
 
@@ -139,13 +140,14 @@
                 android:layout_weight="1.2"
                 android:background="@drawable/widget_btn_primary"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
                 android:text="Lernen"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -156,13 +158,14 @@
                 android:layout_weight="1"
                 android:background="@drawable/widget_btn_secondary"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
                 android:text="Wiederholen"
                 android:textColor="#F5F2EB"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -172,13 +175,14 @@
                 android:layout_weight="0.85"
                 android:background="@drawable/widget_btn_secondary"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
                 android:text="Podcast"
                 android:textColor="#F5F2EB"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

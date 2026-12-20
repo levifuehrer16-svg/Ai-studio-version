@@ -342,8 +342,33 @@ export function buildStreakCalendarSnapshot({
           }
         }
       }
-      if (entry.nextDueAt && /^\d{4}-\d{2}-\d{2}$/.test(entry.nextDueAt) && entry.nextDueAt > todayKey) {
-        if (wordText) addWord(plannedByDate, entry.nextDueAt, wordText);
+      // Historische reviewLog-Einträge ebenfalls zuordnen, damit vergangene Tage ihre Wörter behalten
+      if (Array.isArray(entry.reviewLog)) {
+        for (const ev of entry.reviewLog) {
+          const rawTs = ev && (ev.at || ev.ts || ev.date || ev.reviewedAt || (typeof ev === 'string' || typeof ev === 'number' ? ev : null));
+          if (!rawTs) continue;
+          const dt = new Date(rawTs);
+          if (!Number.isNaN(dt.getTime())) {
+            const revKey = getLogicalDateKey(dt);
+            if (revKey <= todayKey) {
+              doneDates.add(revKey);
+              if (wordText) addWord(wordsByDate, revKey, wordText);
+            }
+          }
+        }
+      }
+      const rawNextDue = entry.nextDueAt || entry.fsrs?.due;
+      if (rawNextDue) {
+        let dueKey = '';
+        if (typeof rawNextDue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawNextDue)) {
+          dueKey = rawNextDue;
+        } else {
+          const dueDt = new Date(rawNextDue);
+          if (!Number.isNaN(dueDt.getTime())) dueKey = getLogicalDateKey(dueDt);
+        }
+        if (dueKey && dueKey > todayKey && wordText) {
+          addWord(plannedByDate, dueKey, wordText);
+        }
       }
     }
   }
@@ -381,11 +406,11 @@ export function buildStreakCalendarSnapshot({
       let note = '';
       if (completedToday) {
         note = learnedWords.length
-          ? `${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'} heute gelernt`
-          : `${Math.max(1, reconciled.reviewedToday || 1)} Lern-Aktionen heute abgeschlossen`;
+          ? `Heute gelernt & wiederholt (${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'}):`
+          : `${Math.max(1, reconciled.reviewedToday || 1)} Lern-Aktionen heute abgeschlossen.`;
       } else {
         note = scheduledWords.length
-          ? `${scheduledWords.length} ${scheduledWords.length === 1 ? 'Wort' : 'Wörter'} für heute vorgesehen`
+          ? `Für deine heutige Tagesrunde vorgesehen (${scheduledWords.length} ${scheduledWords.length === 1 ? 'Wort' : 'Wörter'}):`
           : '1 Lern-Aktion sichert deinen heutigen Tag.';
       }
       return { key: dateKey, done: completedToday, isToday: true, isFuture: false, statusLabel, note, words: displayWords };
@@ -399,8 +424,8 @@ export function buildStreakCalendarSnapshot({
         isFuture: true,
         statusLabel: 'Geplant',
         note: scheduledWords.length
-          ? `${scheduledWords.length} Wiederholungen für diesen Tag vorgemerkt`
-          : 'Wiederholungen werden automatisch für diesen Tag bereitgestellt.',
+          ? `Fällige FSRS-Wiederholungen an diesem Tag (${scheduledWords.length} ${scheduledWords.length === 1 ? 'Wort' : 'Wörter'}) — neue Tagesvokabeln kommen zusätzlich dazu:`
+          : 'Noch keine festen FSRS-Wiederholungen für diesen Tag fällig — neue Tagesvokabeln werden automatisch ergänzt.',
         words: scheduledWords,
       };
     }
@@ -413,8 +438,8 @@ export function buildStreakCalendarSnapshot({
         isFuture: false,
         statusLabel: 'Erledigt',
         note: learnedWords.length
-          ? `${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'} gelernt`
-          : 'Lernsitzung abgeschlossen.',
+          ? `An diesem Tag gelernt & wiederholt (${learnedWords.length} ${learnedWords.length === 1 ? 'Wort' : 'Wörter'}):`
+          : 'Lernsitzung abgeschlossen (ältere Einzelwörter wurden noch nicht pro Tag protokolliert).',
         words: learnedWords,
       };
     }

@@ -42,6 +42,7 @@ import {
 } from './retrieval-scaffolding.js';
 import { triggerHaptic } from './haptics-service.js';
 import { normalizeTipShortcut, matchesTipShortcut } from './keyboard-compat.js';
+import { getLogicalDateKey } from './streak-service.js';
 
 export const DAILY_LOOP_STORAGE_KEY = 'oxford5000_daily_loop_v1';
 
@@ -59,9 +60,8 @@ const SVG = {
   chevronDown: '<svg class="lg-svg xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
 };
 
-function getTodayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function getTodayKey(date = new Date()) {
+  return getLogicalDateKey(date);
 }
 
 function escapeHtml(str) {

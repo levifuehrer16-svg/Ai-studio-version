@@ -43,8 +43,16 @@ let sharedAi = null;
 let sharedTtsAi = null;
 let sharedLiveAi = null;
 
+let vaultKeyFallback = null;
+export function setGeminiVaultFallback(fn) {
+  vaultKeyFallback = typeof fn === 'function' ? fn : null;
+}
+
 function readEnvGeminiKey() {
-  const key = String(process.env.GEMINI_API_KEY || '').trim();
+  let key = String(process.env.GEMINI_API_KEY || '').trim();
+  if ((!key || key === 'MY_GEMINI_API_KEY') && vaultKeyFallback) {
+    try { key = String(vaultKeyFallback() || '').trim(); } catch { key = ''; }
+  }
   if (!key || key === 'MY_GEMINI_API_KEY') return '';
   return key;
 }

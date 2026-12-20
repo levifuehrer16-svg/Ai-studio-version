@@ -53,6 +53,7 @@ WEB_FILES=(
   "backup-sync.js"
   "entitlement-service.js"
   "quick-share.js"
+  "nas-sync.js"
   "book-reader.js"
   "cross-translate.js"
   "daily-loop.js"

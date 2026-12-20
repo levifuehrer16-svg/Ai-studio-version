@@ -41,6 +41,7 @@ public final class WidgetTheme {
         public final int alpha;
         public final boolean isNight;
         public final boolean useDynamic;
+        public final boolean isLightSurface;
 
         public ThemeColors(int bgColor, int textColor, int mutedColor, int alpha, boolean isNight, boolean useDynamic) {
             this.bgColor = bgColor;
@@ -49,7 +50,13 @@ public final class WidgetTheme {
             this.alpha = alpha;
             this.isNight = isNight;
             this.useDynamic = useDynamic;
+            this.isLightSurface = isColorLight(bgColor);
         }
+    }
+
+    public static boolean isColorLight(int color) {
+        double luminance = (0.299 * Color.red(color)) + (0.587 * Color.green(color)) + (0.114 * Color.blue(color));
+        return luminance >= 145.0;
     }
 
     public static ThemeColors resolveColors(Context context, JSONObject themeJson) {
@@ -82,6 +89,16 @@ public final class WidgetTheme {
                     Color.parseColor("#F5F2EB"));
             mutedColor = parseHexColor(themeJson != null ? themeJson.optString("mutedHex", "#A6AFBE") : "#A6AFBE",
                     Color.parseColor("#A6AFBE"));
+
+            // Safeguard: always ensure crisp black text on light/white widgets and light text on dark widgets
+            boolean lightBg = isColorLight(bgColor);
+            if (lightBg && isColorLight(textColor)) {
+                textColor = Color.parseColor("#111114");
+                mutedColor = Color.parseColor("#4A4E58");
+            } else if (!lightBg && !isColorLight(textColor)) {
+                textColor = Color.parseColor("#F5F2EB");
+                mutedColor = Color.parseColor("#B2BAC8");
+            }
         }
 
         return new ThemeColors(bgColor, textColor, mutedColor, alpha, isNight, useDynamic);
@@ -97,6 +114,12 @@ public final class WidgetTheme {
             views.setImageViewResource(R.id.widget_bg_fill, R.drawable.bg_glass_base);
             views.setInt(R.id.widget_bg_fill, "setColorFilter", colors.bgColor);
         }
+
+        // Light surfaces get a subtle dark edge instead of a white border
+        views.setImageViewResource(
+                R.id.widget_bg_highlight,
+                colors.isLightSurface ? R.drawable.bg_glass_highlight_light : R.drawable.bg_glass_highlight
+        );
 
         // Fix #2: Single alpha source (no XML android:alpha on widget_bg_fill)
         views.setInt(R.id.widget_bg_fill, "setImageAlpha", colors.alpha);

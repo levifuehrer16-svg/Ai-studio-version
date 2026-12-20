@@ -59,6 +59,16 @@ export function normalizeHapticLevel(raw) {
 
 export function setHapticLevel(level) {
   currentLevel = normalizeHapticLevel(level);
+  try {
+    if (typeof window !== 'undefined' && window.AndroidHaptics && typeof window.AndroidHaptics.setEnabled === 'function') {
+      window.AndroidHaptics.setEnabled(currentLevel !== 'off');
+    }
+    if (currentLevel === 'off' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(0);
+    }
+  } catch {
+    // ignore
+  }
   return currentLevel;
 }
 
@@ -122,6 +132,9 @@ function resolveKindForElement(el) {
   const explicit = el.dataset?.haptic;
   if (explicit && ['tap', 'select', 'success', 'warning', 'off'].includes(explicit)) {
     return explicit;
+  }
+  if (el.dataset?.hapticLevel === 'off' || el.id === 'setting-haptics-enabled') {
+    return 'off';
   }
   const id = el.id || '';
   if (id === 'rate-again' || id === 'dl-rate-again' || el.classList.contains('btn-danger-soft')) {

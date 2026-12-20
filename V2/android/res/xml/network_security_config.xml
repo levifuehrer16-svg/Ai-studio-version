@@ -4,5 +4,9 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="true">local</domain>
+        <domain includeSubdomains="true">lan</domain>
+        <domain includeSubdomains="true">fritz.box</domain>
+        <domain includeSubdomains="true">home.arpa</domain>
     </domain-config>
 </network-security-config>

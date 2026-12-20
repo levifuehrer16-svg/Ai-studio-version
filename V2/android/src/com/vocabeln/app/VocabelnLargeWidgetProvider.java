@@ -63,6 +63,11 @@ public class VocabelnLargeWidgetProvider extends AppWidgetProvider {
         views.setTextColor(R.id.tv_empty, colors.mutedColor);
         views.setTextColor(R.id.widget_open_review_btn, colors.textColor);
         views.setTextColor(R.id.widget_open_podcast_btn, colors.textColor);
+        int secondaryBtnBg = colors.isLightSurface
+                ? R.drawable.widget_btn_secondary_light
+                : R.drawable.widget_btn_secondary;
+        views.setInt(R.id.widget_open_review_btn, "setBackgroundResource", secondaryBtnBg);
+        views.setInt(R.id.widget_open_podcast_btn, "setBackgroundResource", secondaryBtnBg);
 
         Intent svcIntent = new Intent(context, VocabelnListWidgetService.class);
         svcIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);

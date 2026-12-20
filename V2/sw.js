@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oxford5000-hig-pwa-v42';
+const CACHE_NAME = 'oxford5000-hig-pwa-v44';
 const APP_SHELL = [
   './',
   './index.html',
@@ -45,6 +45,7 @@ const APP_SHELL = [
   './podcast-studio.js',
   './backup-sync.js',
   './quick-share.js',
+  './nas-sync.js',
   './ux-assistant.js',
   './firebase-config.js',
   './abitur.js',
@@ -68,6 +69,12 @@ const APP_SHELL = [
   './grammar-rules.json',
   './manifest.webmanifest',
   './data/folders.json',
+  './data/oxford-index.json',
+  './data/oxford-a1.json',
+  './data/oxford-a2.json',
+  './data/oxford-b1.json',
+  './data/oxford-b2.json',
+  './data/oxford-c1.json',
   './data/vocab.json',
   './data/french-vocab.json',
   './data/settings.json',

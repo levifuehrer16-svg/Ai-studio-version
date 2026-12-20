@@ -13,6 +13,8 @@ import {
   isServerGeminiConfigured,
 } from './server-gemini.mjs';
 import { createFileStorageAdapter } from './server-storage.mjs';
+import { createNasSyncService } from './server-nas-sync.mjs';
+import { setGeminiVaultFallback } from './server-gemini.mjs';
 import {
   buildProviderCatalog,
   recommendModelForTask,
@@ -26,6 +28,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const storageAdapter = createFileStorageAdapter();
+const nasSync = createNasSyncService(storageAdapter);
+setGeminiVaultFallback(() => nasSync.getVaultKeySync('gemini'));
 function readCliFlag(flagName) {
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i += 1) {
@@ -415,6 +419,62 @@ const server = http.createServer(async (req, res) => {
   try {
   const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   const cleanUrl = reqUrl.pathname;
+
+  // NAS-Sync, Login & API-Key-Tresor (LAN/Heimserver)
+  if (cleanUrl.startsWith('/api/')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+  }
+  if (cleanUrl.startsWith('/api/nas/') || cleanUrl.startsWith('/api/auth/') || cleanUrl.startsWith('/api/sync/')) {
+    try {
+      const reply = (r) => sendJson(res, r.status || 200, r.body ?? r);
+      if (cleanUrl === '/api/nas/info' && req.method === 'GET') {
+        sendJson(res, 200, await nasSync.getPublicInfo());
+        return;
+      }
+      if (cleanUrl === '/api/auth/login' && req.method === 'POST') {
+        reply(await nasSync.loginOrBootstrap(await readJsonBody(req)));
+        return;
+      }
+      const auth = await nasSync.authenticateRequest(req);
+      if (!auth) {
+        sendJson(res, 401, { ok: false, error: 'Nicht angemeldet.' });
+        return;
+      }
+      if (cleanUrl === '/api/auth/me' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, user: { username: auth.username, role: auth.role }, keyVault: await nasSync.getVaultProviderFlags() });
+        return;
+      }
+      if (cleanUrl === '/api/auth/change-password' && req.method === 'POST') {
+        reply(await nasSync.changePassword(auth, await readJsonBody(req)));
+        return;
+      }
+      if (cleanUrl === '/api/sync/snapshot' && req.method === 'GET') {
+        reply(await nasSync.getSnapshotForUser(auth.username));
+        return;
+      }
+      if (cleanUrl === '/api/sync/push' && req.method === 'POST') {
+        const body = await readJsonBody(req, 16 * 1024 * 1024);
+        reply(await nasSync.pushAndMergeSnapshot(auth.username, body.snapshot || body));
+        return;
+      }
+      if (cleanUrl === '/api/nas/keys' && req.method === 'POST') {
+        const flags = await nasSync.saveVaultKeys(await readJsonBody(req));
+        sendJson(res, 200, { ok: true, keyVault: flags });
+        return;
+      }
+      sendJson(res, 404, { ok: false, error: 'not_found' });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err?.message || 'nas_request_failed' });
+    }
+    return;
+  }
 
   // KI-Content-Pipeline: Generiert dynamisch einen authentischen Muttersprachler-Clip (LLM + ElevenLabs/TTS)
   if (cleanUrl === '/api/feed/generate' && req.method === 'POST') {

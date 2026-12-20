@@ -35,12 +35,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.08"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.06"
             android:maxLines="1"
             android:text="EN · 1/13"
             android:textColor="#78736A"
-            android:textSize="10sp" />
+            android:textSize="11.5sp" />
 
         <TextView
             android:id="@+id/tv_word"
@@ -49,22 +49,25 @@
             android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:fontFamily="serif"
+            android:lineSpacingExtra="2dp"
             android:maxLines="2"
             android:text="Vocabeln"
             android:textColor="#1C1B18"
-            android:textSize="22sp" />
+            android:textSize="25sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tv_translation"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="5dp"
             android:ellipsize="end"
             android:fontFamily="serif"
+            android:lineSpacingExtra="2dp"
             android:maxLines="2"
             android:text="1× Tipp weiter · 2× zurück"
             android:textColor="#78736A"
-            android:textSize="14sp"
+            android:textSize="16.5sp"
             android:textStyle="italic" />
     </LinearLayout>
 </FrameLayout>

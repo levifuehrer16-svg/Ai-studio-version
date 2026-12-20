@@ -84,7 +84,8 @@ public class StreakWidgetProvider extends AppWidgetProvider {
 
         boolean flameSwapped = legacyPrefs.getBoolean(VocabelnWidgetProvider.KEY_SMALL_FLAME_SWAP, false);
         int activeFlameColor = flameSwapped ? Color.parseColor("#111111") : Color.parseColor("#F59E0B");
-        int inactiveFlameColor = flameSwapped ? Color.parseColor("#F59E0B") : Color.parseColor("#111111");
+        int defaultInactiveFlame = colors.isLightSurface ? Color.parseColor("#94A3B8") : Color.parseColor("#475569");
+        int inactiveFlameColor = flameSwapped ? Color.parseColor("#F59E0B") : defaultInactiveFlame;
         views.setInt(R.id.small_widget_flame_icon, "setColorFilter", securedToday ? activeFlameColor : inactiveFlameColor);
 
         if (isEveningFomo) {
@@ -97,7 +98,7 @@ public class StreakWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.streak_subtitle, View.GONE);
             views.setViewVisibility(R.id.streak_countdown, View.VISIBLE);
             views.setTextViewText(R.id.streak_countdown, countdownText);
-            views.setTextColor(R.id.streak_countdown, colors.isNight ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309"));
+            views.setTextColor(R.id.streak_countdown, colors.isLightSurface ? Color.parseColor("#B45309") : Color.parseColor("#FBBF24"));
             views.setViewVisibility(R.id.streak_fomo_progress, View.VISIBLE);
             views.setProgressBar(R.id.streak_fomo_progress, 540, Math.min(540, minsUntilCutoff), false);
         } else {

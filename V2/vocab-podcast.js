@@ -14,6 +14,7 @@ import {
   AUDIO_ENGINE_VOICES,
   getSelectedVoiceId,
   setSelectedVoiceId,
+  prefetchSegmentToCache,
   speakSegmentWithCascade,
   stopEngineAudio,
   getAudioCacheStats,
@@ -78,11 +79,14 @@ export function createVocabPodcastController({
   let mixLeechesEnabled = true;
   let leechRatio = 0.35;
   let studioOpen = false;
+  let showTranslations = false;
+  let lyricsFullscreen = false;
   let studioStyle = 'report_narrative';
   let studioTitle = '';
   let studioFocusNote = '';
   let studioDurationMin = 5;
   let studioPromptText = '';
+  let studioPromptDirty = false;
   let studioIsGenerating = false;
   let studioStatusMsg = '';
   let customAiEpisode = null; // { title, summary, segments, sections, items }
@@ -450,12 +454,12 @@ export function createVocabPodcastController({
       maxWords,
     });
 
-    if (!studioPromptText.trim()) {
+    if (!studioPromptDirty || !studioPromptText.trim()) {
       buildStage1Prompt();
     }
 
     studioIsGenerating = true;
-    studioStatusMsg = 'Stufe 2 läuft — KI schreibt dein individuelles Podcast-Skript…';
+    studioStatusMsg = 'KI schreibt dein individuelles Podcast-Skript…';
     if (hostEl) render(hostEl);
 
     const settings = getSettings?.() || {};
@@ -495,12 +499,69 @@ export function createVocabPodcastController({
 
     studioIsGenerating = false;
     applyCustomScriptResult(parsed, items);
+    // Start sequential background pre-rendering of the whole episode so playback is smooth & voice stays consistent
+    void startEpisodePrerender({ fromIdx: 0, settings, fullEpisode: true });
     studioStatusMsg = usedOffline
-      ? `Eigener Podcast lokal erstellt (${parsed.segments.length} Sprechzeilen) — direkt abspielbar.`
-      : `KI-Podcast „${parsed.title}“ erstellt (${parsed.segments.length} Sprechzeilen) — direkt abspielbar.`;
+      ? `Eigener Podcast lokal erstellt (${parsed.segments.length} Sprechzeilen) — Audio wird im Hintergrund vorgerendert.`
+      : `KI-Podcast „${parsed.title}“ erstellt (${parsed.segments.length} Sprechzeilen) — Audio wird im Hintergrund vorgerendert.`;
     showToast?.(usedOffline ? 'Eigener Podcast erstellt (Offline-Modus)' : `KI-Podcast „${parsed.title}“ bereit`);
     if (hostEl) render(hostEl);
     return true;
+  }
+
+  let prerenderRunToken = 0;
+  let prerenderActive = false;
+
+  async function startEpisodePrerender({ fromIdx = 0, settings = null, fullEpisode = false } = {}) {
+    if (!Array.isArray(episodeSegments) || !episodeSegments.length) return;
+    const cfg = settings || getSettings?.() || {};
+    const myToken = ++prerenderRunToken;
+    prerenderActive = true;
+
+    const nonEmptyIndices = [];
+    for (let i = Math.max(0, fromIdx); i < episodeSegments.length; i++) {
+      if (episodeSegments[i] && String(episodeSegments[i].text || '').trim()) {
+        nonEmptyIndices.push(i);
+      }
+    }
+    const targetIndices = fullEpisode ? nonEmptyIndices : nonEmptyIndices.slice(0, 6);
+    const total = targetIndices.length;
+    let doneCount = 0;
+
+    for (const idx of targetIndices) {
+      if (myToken !== prerenderRunToken) return;
+      const seg = episodeSegments[idx];
+      if (!seg) continue;
+      const ok = await prefetchSegmentToCache(seg.text, {
+        lang: seg.lang,
+        rate: speed,
+        voiceId: selectedVoice,
+        lessonId: `podcast_${sourceMode}`,
+        blockId: seg.id,
+        settings: cfg,
+      }).catch(() => false);
+      if (myToken !== prerenderRunToken) return;
+      if (ok) doneCount += 1;
+      if (fullEpisode && doneCount > 0) {
+        lastProviderBadge =
+          doneCount >= total
+            ? `Komplett vorgerendert (${doneCount}/${total})`
+            : `Audio puffert (${doneCount}/${total})…`;
+        const badgeEl = hostEl?.querySelector('#pod-provider-badge');
+        if (badgeEl) badgeEl.textContent = lastProviderBadge;
+      }
+      // Gentle spacing between sequential TTS calls prevents HTTP 429 rate-limit fallbacks
+      await new Promise((r) => setTimeout(r, 180));
+    }
+
+    if (myToken === prerenderRunToken) {
+      prerenderActive = false;
+      const btn = hostEl?.querySelector('#pod-prerender-btn');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = doneCount >= total && total > 0 ? 'Vorgerendert ✓' : 'Vorrendern';
+      }
+    }
   }
 
   function stopPlayback() {
@@ -531,6 +592,10 @@ export function createVocabPodcastController({
 
   async function runPlaybackLoop(token) {
     const settings = getSettings?.() || {};
+    // Keep sequential pre-rendering running ahead of playback without concurrent bursts
+    if (!prerenderActive) {
+      void startEpisodePrerender({ fromIdx: currentSegIdx + 1, settings, fullEpisode: true });
+    }
     try {
       while (token === activeRunToken && isPlaying && currentSegIdx < episodeSegments.length) {
         const seg = episodeSegments[currentSegIdx];
@@ -647,11 +712,15 @@ export function createVocabPodcastController({
 
   function updateLyricsAndPlayerVisuals({ scrollIfEnabled = false } = {}) {
     if (!hostEl) return;
-    const playBtn = hostEl.querySelector('#pod-play-btn');
-    if (playBtn) {
-      playBtn.innerHTML = isPlaying
-        ? `${SVG.pause} <span>Pause</span>`
-        : `${SVG.play} <span>${isPaused ? 'Weiter' : 'Abspielen'}</span>`;
+    const iconHtml = isPlaying ? SVG.pause : SVG.play;
+    const playLabel = isPlaying ? 'Pause' : isPaused ? 'Weiter' : 'Abspielen';
+    for (const sel of ['#pod-play-btn', '#pod-play-btn-fs']) {
+      const btn = hostEl.querySelector(sel);
+      if (btn) {
+        btn.innerHTML = iconHtml;
+        btn.setAttribute('aria-label', playLabel);
+        btn.title = playLabel;
+      }
     }
     const stopBtn = hostEl.querySelector('#pod-stop-btn');
     if (stopBtn) {
@@ -660,9 +729,14 @@ export function createVocabPodcastController({
     const provEl = hostEl.querySelector('#pod-provider-badge');
     if (provEl) provEl.textContent = lastProviderBadge;
 
-    const progFill = hostEl.querySelector('#pod-progress-fill');
-    if (progFill && episodeSegments.length) {
-      progFill.style.width = `${Math.round(((currentSegIdx + 1) / episodeSegments.length) * 100)}%`;
+    const pct = episodeSegments.length ? Math.round(((currentSegIdx + 1) / episodeSegments.length) * 100) : 0;
+    for (const sel of ['#pod-progress-fill', '#pod-progress-fill-fs']) {
+      const fill = hostEl.querySelector(sel);
+      if (fill) fill.style.width = `${pct}%`;
+    }
+    for (const sel of ['#pod-seg-pos', '#pod-seg-pos-fs']) {
+      const posEl = hostEl.querySelector(sel);
+      if (posEl) posEl.textContent = `${Math.min(currentSegIdx + 1, episodeSegments.length)} / ${episodeSegments.length}`;
     }
 
     hostEl.querySelectorAll('.spotify-lyric-line').forEach((el) => {
@@ -712,231 +786,346 @@ export function createVocabPodcastController({
     const detectedLeeches = getDetectedLeeches(30);
     const activeLeechCount = items.filter((it) => it.isLeech).length;
 
+    const episodeTitle =
+      sourceMode === 'ai_custom' && customAiEpisode?.title ? customAiEpisode.title : 'Vokabel-Podcast';
+    const episodeSubtitle =
+      sourceMode === 'ai_custom' && customAiEpisode?.summary
+        ? customAiEpisode.summary
+        : `${items.length} Wörter · ${episodeSections.length} Abschnitte${activeLeechCount ? ` · ${activeLeechCount} Blutegel` : ''}`;
+
+    const translationByWord = new Map();
+    for (const it of items) {
+      if (it?.word && it?.translation) {
+        translationByWord.set(String(it.word).trim().toLowerCase(), String(it.translation).trim());
+      }
+    }
+    const resolveSegmentTranslation = (seg) => {
+      if (!seg) return '';
+      if (seg.translation) return String(seg.translation).trim();
+      const raw = String(seg.text || '').trim();
+      const direct = translationByWord.get(raw.toLowerCase());
+      if (direct) return direct;
+      if (seg.word && translationByWord.has(String(seg.word).trim().toLowerCase())) {
+        return translationByWord.get(String(seg.word).trim().toLowerCase());
+      }
+      return '';
+    };
+
+    const pctNow = episodeSegments.length ? Math.round(((currentSegIdx + 1) / episodeSegments.length) * 100) : 0;
+    const segPosLabel = `${Math.min(currentSegIdx + 1, episodeSegments.length)} / ${episodeSegments.length}`;
+
+    const renderBubbleLinesHtml = () =>
+      episodeSegments
+        .map((seg, sIdx) => {
+          if (!seg || !String(seg.text || '').trim()) return '';
+          const stateCls = sIdx === currentSegIdx ? 'is-active' : sIdx < currentSegIdx ? 'is-past' : '';
+          const tr = showTranslations ? resolveSegmentTranslation(seg) : '';
+          return `
+            <button type="button" class="spotify-lyric-line pod-bubble-line ${stateCls}" data-seg-idx="${sIdx}">
+              <span class="pod-bubble-line-text">${escapeHtml(seg.text)}</span>
+              ${tr ? `<span class="pod-bubble-line-tr">${escapeHtml(tr)}</span>` : ''}
+            </button>
+          `;
+        })
+        .join('');
+
     container.innerHTML = `
-      <div class="pod-shell">
-        <div class="manager-clean-head">
-          <div class="manager-head-row">
-            <div>
-              <h1 style="margin:0;">${sourceMode === 'ai_custom' && customAiEpisode?.title ? escapeHtml(customAiEpisode.title) : 'Vokabel-Podcast'}</h1>
-              <p class="muted" style="margin:0.2rem 0 0;">
-                ${
-                  sourceMode === 'ai_custom' && customAiEpisode?.summary
-                    ? `${escapeHtml(customAiEpisode.summary)} · `
-                    : 'Spotify-Lyrics, Stichpunkte &amp; 3 Quizfragen je Abschnitt · '
-                }<span id="pod-provider-badge">${escapeHtml(lastProviderBadge)}</span>
+      <div class="pod-shell pod-spotify-shell">
+        <!-- 1. Spotify-Style Clean Player Stage -->
+        <section class="pod-spotify-player" aria-label="Podcast Player">
+          <div class="pod-sp-head">
+            <div class="pod-sp-meta">
+              <h1 class="pod-sp-title">${escapeHtml(episodeTitle)}</h1>
+              <p class="pod-sp-subtitle">
+                ${escapeHtml(episodeSubtitle)} · <span id="pod-provider-badge">${escapeHtml(lastProviderBadge || 'Bereit')}</span>
               </p>
             </div>
-            <div class="btn-row">
+            <div class="pod-sp-head-actions">
               <span class="clean-word-meta" id="pod-cache-stat"></span>
-              <button type="button" class="btn btn-secondary btn-sm ${studioOpen ? 'is-active' : ''}" id="pod-open-studio-btn">
-                <span>${studioOpen ? 'Studio schließen' : 'Skript bearbeiten / Studio'}</span>
+              <button type="button" class="link-btn ${isPlaying || isPaused ? '' : 'hidden'}" id="pod-stop-btn" title="Zurücksetzen">Stopp</button>
+            </div>
+          </div>
+
+          <div class="pod-sp-scrubber">
+            <div class="pod-sp-track">
+              <div class="pod-sp-fill" id="pod-progress-fill" style="width:${pctNow}%"></div>
+            </div>
+            <div class="pod-sp-times">
+              <span id="pod-seg-pos">${segPosLabel}</span>
+              <span>${speed}× · ${pauseSec}s Pause</span>
+            </div>
+          </div>
+
+          <div class="pod-sp-transport">
+            <label class="pod-sp-icon-btn ${loopEpisode ? 'is-active' : ''}" title="Episode wiederholen">
+              <input type="checkbox" id="pod-loop-toggle" ${loopEpisode ? 'checked' : ''} style="position:absolute;opacity:0;pointer-events:none;" />
+              <svg class="lg-svg sm" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </label>
+            <button type="button" class="pod-sp-icon-btn" id="pod-prev-btn" aria-label="Vorherige Zeile" title="Vorherige Zeile">${SVG.prev}</button>
+            <button type="button" class="pod-sp-play-btn" id="pod-play-btn" aria-label="${isPlaying ? 'Pause' : 'Abspielen'}" title="${isPlaying ? 'Pause' : 'Abspielen'}">
+              ${isPlaying ? SVG.pause : SVG.play}
+            </button>
+            <button type="button" class="pod-sp-icon-btn" id="pod-next-btn" aria-label="Nächste Zeile" title="Nächste Zeile">${SVG.next}</button>
+            <button type="button" class="pod-sp-pill-btn" id="pod-prerender-btn" title="Alle Sprechzeilen einmalig in der gewählten Studio-Stimme vorladen" ${prerenderActive ? 'disabled' : ''}>
+              ${prerenderActive ? 'Puffert…' : 'Vorrendern'}
+            </button>
+          </div>
+        </section>
+
+        <!-- 2. Die große Spotify-Transkript-Blase (#003865) — inline & Vollbild (⤢) -->
+        <section class="pod-lyrics-bubble ${lyricsFullscreen ? 'is-fullscreen' : ''}" id="pod-lyrics-bubble" aria-label="Podcast-Transkript">
+          ${
+            lyricsFullscreen
+              ? `
+            <div class="pod-bubble-fs-top">
+              <button type="button" class="pod-bubble-circle-btn" id="pod-lyrics-close-fs-btn" aria-label="Vollbild schließen" title="Schließen (Esc)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
-              <button type="button" class="link-btn pod-export-link" id="pod-export-txt-btn" title="Aktuelles Skript als Textdatei speichern">Als .txt</button>
-            </div>
-          </div>
-
-          <div class="pod-config-grid">
-            <label class="input-group">
-              <span>Vokabel-Quelle</span>
-              <select id="pod-source-select">
-                ${
-                  customAiEpisode
-                    ? `<option value="ai_custom" ${sourceMode === 'ai_custom' ? 'selected' : ''}>Eigener KI-Podcast (${escapeHtml(customAiEpisode.title)})</option>`
-                    : ''
-                }
-                ${
-                  customItemsOverride
-                    ? `<option value="custom_override" ${
-                        sourceMode === 'custom_override' ? 'selected' : ''
-                      }>Aktuelle Auswahl (${customItemsOverride.length} Wörter)</option>`
-                    : ''
-                }
-                <option value="daily_loop" ${sourceMode === 'daily_loop' ? 'selected' : ''}>Heutige Tagesrunde</option>
-                <option value="daily_plus_leeches" ${sourceMode === 'daily_plus_leeches' ? 'selected' : ''}>Mischung: Tagesrunde + Blutegel (${detectedLeeches.length})</option>
-                <option value="leeches_only" ${sourceMode === 'leeches_only' ? 'selected' : ''}>Nur Blutegel &amp; Sorgenkinder (${detectedLeeches.length})</option>
-                <option value="all_loop" ${sourceMode === 'all_loop' ? 'selected' : ''}>Alle Wörter der Tagesrunde</option>
-                ${
-                  frActive
-                    ? `<option value="french_all" ${sourceMode === 'french_all' ? 'selected' : ''}>Französisch-Wortliste (A2–C1)</option>
-                       <option value="french_abitur" ${sourceMode === 'french_abitur' ? 'selected' : ''}>Französisch-Abitur C1</option>`
-                    : ''
-                }
-                <option value="learning_active" ${sourceMode === 'learning_active' ? 'selected' : ''}>Alle „Am Lernen“ &amp; „Aktiv“-Wörter</option>
-              </select>
-            </label>
-
-            <label class="input-group">
-              <span>Sprecherstimme</span>
-              <select id="pod-voice-select">
-                ${AUDIO_ENGINE_VOICES.map(
-                  (v) => `<option value="${v.id}" ${selectedVoice === v.id ? 'selected' : ''}>${escapeHtml(v.label)}</option>`
-                ).join('')}
-              </select>
-            </label>
-
-            <label class="input-group">
-              <span>Tempo · Pause · Umfang</span>
-              <div style="display:flex;gap:0.4rem;">
-                <select id="pod-speed-select" class="select-sm">
-                  ${[0.85, 0.95, 1.0, 1.15, 1.3].map((v) => `<option value="${v}" ${speed === v ? 'selected' : ''}>${v}×</option>`).join('')}
-                </select>
-                <select id="pod-pause-select" class="select-sm">
-                  ${[0, 1.0, 1.5, 2.0, 3.0].map((v) => `<option value="${v}" ${pauseSec === v ? 'selected' : ''}>${v}s</option>`).join('')}
-                </select>
-                <select id="pod-limit-select" class="select-sm">
-                  ${[9, 15, 25, 40].map((v) => `<option value="${v}" ${maxWords === v ? 'selected' : ''}>${v} Wörter</option>`).join('')}
-                </select>
+              <div class="pod-bubble-fs-titles">
+                <strong>${escapeHtml(episodeTitle)}</strong>
+                <span>${escapeHtml(episodeSubtitle)}</span>
               </div>
-            </label>
-          </div>
-
-          <div class="pod-leech-bar">
-            <label class="pod-leech-toggle">
-              <input type="checkbox" id="pod-mix-leeches-chk" ${mixLeechesEnabled ? 'checked' : ''} />
-              <span>Blutegel-Erkennung einmischen</span>
-            </label>
-            <span class="clean-word-meta" id="pod-leech-count-meta">
-              ${detectedLeeches.length} erkannt · ${activeLeechCount} in dieser Episode
-            </span>
-            <label class="pod-leech-ratio-wrap">
-              <span class="clean-word-meta">Anteil</span>
-              <select id="pod-leech-ratio-select" class="select-sm" ${mixLeechesEnabled ? '' : 'disabled'}>
-                ${[
-                  { v: 0.25, l: '25 %' },
-                  { v: 0.35, l: '35 %' },
-                  { v: 0.5, l: '50 %' },
-                  { v: 0.75, l: '75 %' },
-                  { v: 1.0, l: '100 %' },
-                ]
-                  .map((opt) => `<option value="${opt.v}" ${Math.abs(leechRatio - opt.v) < 0.05 ? 'selected' : ''}>${opt.l}</option>`)
-                  .join('')}
-              </select>
-            </label>
-          </div>
-        </div>
-
-        ${
-          studioOpen
-            ? `
-          <section class="pod-studio-panel" id="pod-studio-panel" aria-label="Eigener Podcast Studio">
-            <div class="pod-studio-head">
-              <div>
-                <h2 class="pod-studio-title">Eigener Podcast · 2-Stufen-Studio</h2>
-                <p class="muted" style="margin:2px 0 0;">Erst den Regie-Prompt erzeugen und nach Wunsch anpassen, danach in Stufe 2 von der KI vertonbar bauen lassen.</p>
-              </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-open-chat-btn">Im Kurs-Chat planen</button>
+              <button type="button" class="pod-bubble-circle-btn" id="pod-export-txt-btn" aria-label="Skript exportieren" title="Als .txt speichern">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </button>
             </div>
+          `
+              : `
+            <div class="pod-bubble-head">
+              <span class="pod-bubble-title">Transkript</span>
+              <div class="pod-bubble-actions">
+                <button type="button" class="pod-bubble-circle-btn ${showTranslations ? 'is-active' : ''}" id="pod-translate-toggle-btn" aria-pressed="${showTranslations ? 'true' : 'false'}" title="Übersetzungen ein-/ausblenden">
+                  <span class="pod-tr-glyph">文A</span>
+                </button>
+                <button type="button" class="pod-bubble-circle-btn" id="pod-export-txt-btn" aria-label="Skript als .txt speichern" title="Als .txt speichern">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </button>
+                <button type="button" class="pod-bubble-circle-btn" id="pod-lyrics-fullscreen-btn" aria-label="Vollbild öffnen" title="Vollbild öffnen">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                </button>
+              </div>
+            </div>
+          `
+          }
 
-            <div class="pod-studio-form-grid">
+          <div class="pod-bubble-scroll" id="pod-bubble-scroll">
+            ${renderBubbleLinesHtml()}
+          </div>
+
+          ${
+            lyricsFullscreen
+              ? `
+            <div class="pod-bubble-fs-footer">
+              <div class="pod-bubble-fs-row">
+                <button type="button" class="pod-bubble-tr-pill ${showTranslations ? 'is-active' : ''}" id="pod-translate-toggle-btn-fs" aria-pressed="${showTranslations ? 'true' : 'false'}">
+                  <span class="pod-tr-glyph">文A</span> <span>Übersetzen</span>
+                </button>
+              </div>
+              <div class="pod-sp-scrubber is-bubble">
+                <div class="pod-sp-track">
+                  <div class="pod-sp-fill" id="pod-progress-fill-fs" style="width:${pctNow}%"></div>
+                </div>
+                <div class="pod-sp-times">
+                  <span id="pod-seg-pos-fs">${segPosLabel}</span>
+                  <span>${speed}×</span>
+                </div>
+              </div>
+              <div class="pod-bubble-fs-play-wrap">
+                <button type="button" class="pod-sp-play-btn" id="pod-play-btn-fs" aria-label="${isPlaying ? 'Pause' : 'Abspielen'}">
+                  ${isPlaying ? SVG.pause : SVG.play}
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </section>
+
+        <!-- 3. Sekundäre Karte: Eigener Podcast & Anweisungen -->
+        <section class="pod-secondary-card">
+          <div class="pod-secondary-head">
+            <div>
+              <strong>Eigener Podcast &amp; Anweisungen</strong>
+              <p class="muted" style="margin:2px 0 0;font-size:12.5px;">Wünsche, Schwerpunkt und Stil frei vorgeben.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm ${studioOpen ? 'is-active' : ''}" id="pod-open-studio-btn">
+              <span>${studioOpen ? 'Zuklappen' : 'Skript bearbeiten / Studio'}</span>
+            </button>
+          </div>
+
+          ${
+            studioOpen
+              ? `
+            <div class="pod-studio-panel" id="pod-studio-panel" aria-label="Eigener Podcast Studio">
+              <div class="pod-studio-head">
+                <span class="clean-word-meta">Direkte Anweisungen an den Podcaster</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-open-chat-btn">Im Kurs-Chat planen</button>
+              </div>
+
+              <label class="input-group pod-studio-instruction-wrap">
+                <span>Deine Anweisungen</span>
+                <textarea
+                  id="pod-studio-focus-input"
+                  class="pod-studio-instruction-input"
+                  rows="4"
+                  placeholder="z. B. Erstelle einen ruhigen 5-Minuten-Podcast zu meinen heutigen Wörtern und Blutegeln. Erkläre feine Bedeutungsunterschiede, nenne kurze Eselsbrücken und lass zwischen den Sätzen kurze Denkpausen…"
+                  autocorrect="on"
+                  spellcheck="true"
+                  writingsuggestions="true"
+                >${escapeHtml(studioFocusNote)}</textarea>
+              </label>
+
+              <div class="pod-studio-form-grid">
+                <label class="input-group">
+                  <span>Stil &amp; Aufbau</span>
+                  <select id="pod-studio-style-select">
+                    ${PODCAST_STUDIO_STYLES.map(
+                      (st) => `<option value="${st.id}" ${studioStyle === st.id ? 'selected' : ''}>${escapeHtml(st.label)}</option>`
+                    ).join('')}
+                  </select>
+                </label>
+
+                <label class="input-group">
+                  <span>Titel (optional)</span>
+                  <input type="text" id="pod-studio-title-input" value="${escapeHtml(studioTitle)}" placeholder="z. B. Abendrunde &amp; Blutegel" autocorrect="on" spellcheck="true" writingsuggestions="true" />
+                </label>
+              </div>
+
+              <div class="pod-studio-step-bar">
+                <button type="button" class="btn btn-primary" id="pod-studio-generate-btn" ${studioIsGenerating ? 'disabled' : ''}>
+                  ${studioIsGenerating ? 'KI baut Podcast…' : 'Podcast jetzt erstellen'}
+                </button>
+              </div>
+
+              ${studioStatusMsg ? `<div class="pod-studio-status" id="pod-studio-status">${escapeHtml(studioStatusMsg)}</div>` : ''}
+
+              <details class="pod-studio-advanced">
+                <summary>Erweiterter Regie-Prompt (optional ansehen &amp; feinjustieren)</summary>
+                <div class="pod-studio-advanced-body">
+                  <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-build-prompt-btn">Regie-Prompt aktualisieren</button>
+                  </div>
+                  <textarea id="pod-studio-prompt-input" rows="6" placeholder="Wird automatisch aus deinen Anweisungen gebaut — hier bei Bedarf direkt bearbeitbar…" autocorrect="on" spellcheck="true" writingsuggestions="true">${escapeHtml(studioPromptText)}</textarea>
+                </div>
+              </details>
+            </div>
+          `
+              : ''
+          }
+        </section>
+
+        <!-- 4. Sekundäre Karte: Quelle, Stimme, Tempo & Blutegel (kompakt einklappbar) -->
+        <details class="pod-secondary-card pod-settings-card">
+          <summary class="pod-settings-summary">
+            <span>Quelle, Stimme, Tempo &amp; Blutegel</span>
+            <span class="clean-word-meta">${escapeHtml(selectedVoice)} · ${speed}× · ${maxWords} Wörter</span>
+          </summary>
+          <div class="pod-settings-body">
+            <div class="pod-config-grid">
               <label class="input-group">
-                <span>Titel-Idee (optional)</span>
-                <input type="text" id="pod-studio-title-input" value="${escapeHtml(studioTitle)}" placeholder="z. B. Abendrunde Gesellschaft & Blutegel" autocorrect="on" spellcheck="true" writingsuggestions="true" />
+                <span>Vokabel-Quelle</span>
+                <select id="pod-source-select">
+                  ${
+                    customAiEpisode
+                      ? `<option value="ai_custom" ${sourceMode === 'ai_custom' ? 'selected' : ''}>Eigener KI-Podcast (${escapeHtml(customAiEpisode.title)})</option>`
+                      : ''
+                  }
+                  ${
+                    customItemsOverride
+                      ? `<option value="custom_override" ${
+                          sourceMode === 'custom_override' ? 'selected' : ''
+                        }>Aktuelle Auswahl (${customItemsOverride.length} Wörter)</option>`
+                      : ''
+                  }
+                  <option value="daily_loop" ${sourceMode === 'daily_loop' ? 'selected' : ''}>Heutige Tagesrunde</option>
+                  <option value="daily_plus_leeches" ${sourceMode === 'daily_plus_leeches' ? 'selected' : ''}>Mischung: Tagesrunde + Blutegel (${detectedLeeches.length})</option>
+                  <option value="leeches_only" ${sourceMode === 'leeches_only' ? 'selected' : ''}>Nur Blutegel &amp; Sorgenkinder (${detectedLeeches.length})</option>
+                  <option value="all_loop" ${sourceMode === 'all_loop' ? 'selected' : ''}>Alle Wörter der Tagesrunde</option>
+                  ${
+                    frActive
+                      ? `<option value="french_all" ${sourceMode === 'french_all' ? 'selected' : ''}>Französisch-Wortliste (A2–C1)</option>
+                         <option value="french_abitur" ${sourceMode === 'french_abitur' ? 'selected' : ''}>Französisch-Abitur C1</option>`
+                      : ''
+                  }
+                  <option value="learning_active" ${sourceMode === 'learning_active' ? 'selected' : ''}>Alle „Am Lernen“ &amp; „Aktiv“-Wörter</option>
+                </select>
               </label>
 
               <label class="input-group">
-                <span>Stil &amp; Aufbau</span>
-                <select id="pod-studio-style-select">
-                  ${PODCAST_STUDIO_STYLES.map(
-                    (st) => `<option value="${st.id}" ${studioStyle === st.id ? 'selected' : ''}>${escapeHtml(st.label)}</option>`
+                <span>Sprecherstimme</span>
+                <select id="pod-voice-select">
+                  ${AUDIO_ENGINE_VOICES.map(
+                    (v) => `<option value="${v.id}" ${selectedVoice === v.id ? 'selected' : ''}>${escapeHtml(v.label)}</option>`
                   ).join('')}
                 </select>
               </label>
 
-              <label class="input-group pod-studio-span-2">
-                <span>Eigene Wünsche / Thema (z. B. Eselsbrücken, Kontraste, Dialog, Prüfungsfokus)</span>
-                <input type="text" id="pod-studio-focus-input" value="${escapeHtml(studioFocusNote)}" placeholder="z. B. Erkläre feine Unterschiede und baue meine Blutegel doppelt ein…" autocorrect="on" spellcheck="true" writingsuggestions="true" />
+              <label class="input-group">
+                <span>Tempo · Pause · Umfang</span>
+                <div style="display:flex;gap:0.4rem;">
+                  <select id="pod-speed-select" class="select-sm">
+                    ${[0.85, 0.95, 1.0, 1.15, 1.3].map((v) => `<option value="${v}" ${speed === v ? 'selected' : ''}>${v}×</option>`).join('')}
+                  </select>
+                  <select id="pod-pause-select" class="select-sm">
+                    ${[0, 1.0, 1.5, 2.0, 3.0].map((v) => `<option value="${v}" ${pauseSec === v ? 'selected' : ''}>${v}s</option>`).join('')}
+                  </select>
+                  <select id="pod-limit-select" class="select-sm">
+                    ${[9, 15, 25, 40].map((v) => `<option value="${v}" ${maxWords === v ? 'selected' : ''}>${v} Wörter</option>`).join('')}
+                  </select>
+                </div>
               </label>
             </div>
 
-            <div class="pod-studio-step-bar">
-              <button type="button" class="btn btn-secondary btn-sm" id="pod-studio-build-prompt-btn">1. Prompt erzeugen / aktualisieren</button>
-              <button type="button" class="btn btn-primary btn-sm" id="pod-studio-generate-btn" ${studioIsGenerating ? 'disabled' : ''}>
-                ${studioIsGenerating ? 'KI baut Podcast…' : '2. Podcast mit KI bauen'}
-              </button>
+            <div class="pod-leech-bar">
+              <label class="pod-leech-toggle">
+                <input type="checkbox" id="pod-mix-leeches-chk" ${mixLeechesEnabled ? 'checked' : ''} />
+                <span>Blutegel-Erkennung einmischen</span>
+              </label>
+              <span class="clean-word-meta" id="pod-leech-count-meta">
+                ${detectedLeeches.length} erkannt · ${activeLeechCount} in dieser Episode
+              </span>
+              <label class="pod-leech-ratio-wrap">
+                <span class="clean-word-meta">Anteil</span>
+                <select id="pod-leech-ratio-select" class="select-sm" ${mixLeechesEnabled ? '' : 'disabled'}>
+                  ${[
+                    { v: 0.25, l: '25 %' },
+                    { v: 0.35, l: '35 %' },
+                    { v: 0.5, l: '50 %' },
+                    { v: 0.75, l: '75 %' },
+                    { v: 1.0, l: '100 %' },
+                  ]
+                    .map((opt) => `<option value="${opt.v}" ${Math.abs(leechRatio - opt.v) < 0.05 ? 'selected' : ''}>${opt.l}</option>`)
+                    .join('')}
+                </select>
+              </label>
             </div>
-
-            ${studioStatusMsg ? `<div class="pod-studio-status" id="pod-studio-status">${escapeHtml(studioStatusMsg)}</div>` : ''}
-
-            <label class="input-group" style="margin-top:8px;">
-              <span>Regie-Prompt (Stufe 1 — frei bearbeitbar vor dem Generieren)</span>
-              <textarea id="pod-studio-prompt-input" rows="7" placeholder="Klicke auf „1. Prompt erzeugen“, um alle gewählten Wörter & Blutegel als bearbeitbaren Prompt aufzubauen…" autocorrect="on" spellcheck="true" writingsuggestions="true">${escapeHtml(studioPromptText)}</textarea>
-            </label>
-          </section>
-        `
-            : ''
-        }
-
-        <!-- Single-Row Editorial Transport Bar -->
-        <div class="card panel pod-player-card">
-          <div class="pod-badge-row">
-            <span class="lang-code-tag">${items.length} Wörter</span>
-            <span class="clean-word-meta">${episodeSections.length} Abschnitte${activeLeechCount ? ` · ${activeLeechCount} Blutegel` : ''}</span>
-            <span class="clean-word-meta" id="pod-provider-badge">${escapeHtml(lastProviderBadge || 'Bereit')}</span>
-            <button type="button" class="link-btn ${isPlaying || isPaused ? '' : 'hidden'}" id="pod-stop-btn" title="Zurücksetzen" style="margin-left:auto;">Stopp</button>
           </div>
-          <div class="dl-progress-bar">
-            <div class="dl-progress-fill" id="pod-progress-fill" style="width:${
-              episodeSegments.length ? Math.round(((currentSegIdx + 1) / episodeSegments.length) * 100) : 0
-            }%"></div>
-          </div>
-          <div class="pod-controls">
-            <button type="button" class="glass-pill-btn" id="pod-prev-btn">${SVG.prev} <span>Zurück</span></button>
-            <button type="button" class="btn btn-primary" id="pod-play-btn" style="display:inline-flex;align-items:center;gap:0.4rem;">
-              ${isPlaying ? `${SVG.pause} <span>Pause</span>` : `${SVG.play} <span>Abspielen</span>`}
-            </button>
-            <button type="button" class="glass-pill-btn" id="pod-next-btn"><span>Weiter</span> ${SVG.next}</button>
-            <label class="glass-icon-btn" title="Episode wiederholen" style="width:auto;padding:0 10px;cursor:pointer;">
-              <input type="checkbox" id="pod-loop-toggle" ${loopEpisode ? 'checked' : ''} style="position:absolute;opacity:0;pointer-events:none;" />
-              <svg class="lg-svg sm" viewBox="0 0 24 24" style="color:${loopEpisode ? 'var(--accent-primary)' : 'currentColor'}"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            </label>
-          </div>
-        </div>
+        </details>
 
-        <!-- Structured Sections: Spotify Lyrics + Short Bullet Points + 3 Quiz Questions under EACH section -->
+        <!-- 5. Wörter & 3 Quizfragen je Abschnitt -->
         <div class="pod-sections-stack" id="pod-sections-stack">
           ${episodeSections
             .map(
               (sec) => `
-            <section class="pod-section-block">
+            <section class="pod-section-block pod-secondary-card">
               <div class="vocab-col-header">
                 <span class="vocab-col-title">${escapeHtml(sec.title)}</span>
                 <span class="clean-word-meta">${sec.bullets.length} Schlüsselwörter</span>
               </div>
 
-              <!-- Short Bullet Points Summary -->
-              <ul class="pod-bullet-list">
+              <ul class="pod-bullet-list pod-bullet-list-clean">
                 ${sec.bullets
                   .map(
                     (b) => `
-                  <li>
-                    <span class="lang-code-tag ${b.lang === 'FR' ? 'fr' : ''}">${b.lang}</span>
-                    <strong>${escapeHtml(b.word)}</strong> — ${escapeHtml(b.translation)}
-                    ${renderCrossMiniBadgeHtml(b.word, b.lang === 'FR' ? 'fr' : 'en', { compact: true })}
-                    ${b.tip ? `<span class="muted"> (${escapeHtml(b.tip)})</span>` : ''}
+                  <li class="pod-bullet-item">
+                    <strong class="pod-bullet-word">${escapeHtml(b.word)}</strong>
+                    <span class="pod-bullet-tr">${escapeHtml(b.translation)}</span>
                   </li>
                 `
                   )
                   .join('')}
               </ul>
 
-              <!-- Spotify-Lyrics Interactive Lines -->
-              <div class="spotify-lyrics-box">
-                ${sec.segmentIndices
-                  .map((sIdx) => {
-                    const seg = episodeSegments[sIdx];
-                    if (!seg) return '';
-                    const stateCls = sIdx === currentSegIdx ? 'is-active' : sIdx < currentSegIdx ? 'is-past' : '';
-                    return `
-                      <button type="button" class="spotify-lyric-line ${stateCls}" data-seg-idx="${sIdx}">
-                        <span class="spotify-lyric-tag">${escapeHtml(seg.label)}</span>
-                        <span class="spotify-lyric-text">${escapeHtml(seg.text)}</span>
-                      </button>
-                    `;
-                  })
-                  .join('')}
-              </div>
-
-              <!-- 3 Interactive Quiz Questions Directly Under This Section -->
               <div class="pod-quiz-block">
                 <div class="clean-word-meta" style="margin-bottom:0.45rem;text-transform:uppercase;">3 Check-Fragen zu diesem Abschnitt</div>
                 ${sec.quiz
@@ -969,7 +1158,7 @@ export function createVocabPodcastController({
             .join('')}
         </div>
 
-        <!-- Floating Auto-Scroll Resume Button (appears when user scrolls manually!) -->
+        <!-- Floating Auto-Scroll Resume Button -->
         <button type="button" class="pod-autoscroll-pill hidden" id="pod-autoscroll-pill">
           ${SVG.locate} <span>Zur Sprechstelle</span>
         </button>
@@ -1008,6 +1197,45 @@ export function createVocabPodcastController({
       scrollToActiveLyric(true);
       updateAutoScrollPill();
     });
+
+    container.querySelector('#pod-prerender-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Puffert…';
+      }
+      showToast?.('Podcast-Audio wird in der gewählten Studio-Stimme vorgerendert…');
+      void startEpisodePrerender({ fromIdx: 0, settings: getSettings?.() || {}, fullEpisode: true });
+    });
+
+    const toggleTranslations = () => {
+      showTranslations = !showTranslations;
+      render(container);
+    };
+    container.querySelector('#pod-translate-toggle-btn')?.addEventListener('click', toggleTranslations);
+    container.querySelector('#pod-translate-toggle-btn-fs')?.addEventListener('click', toggleTranslations);
+
+    container.querySelector('#pod-lyrics-fullscreen-btn')?.addEventListener('click', () => {
+      lyricsFullscreen = true;
+      render(container);
+      requestAnimationFrame(() => scrollToActiveLyric(false));
+    });
+    container.querySelector('#pod-lyrics-close-fs-btn')?.addEventListener('click', () => {
+      lyricsFullscreen = false;
+      render(container);
+    });
+    container.querySelector('#pod-play-btn-fs')?.addEventListener('click', togglePlayPause);
+
+    if (lyricsFullscreen && typeof window !== 'undefined') {
+      const onEsc = (ev) => {
+        if (ev.key === 'Escape' && lyricsFullscreen) {
+          lyricsFullscreen = false;
+          window.removeEventListener('keydown', onEsc);
+          if (hostEl) render(hostEl);
+        }
+      };
+      window.addEventListener('keydown', onEsc);
+    }
 
     container.querySelector('#pod-source-select')?.addEventListener('change', (e) => {
       sourceMode = e.target.value;
@@ -1071,20 +1299,25 @@ export function createVocabPodcastController({
 
     container.querySelector('#pod-studio-title-input')?.addEventListener('input', (e) => {
       studioTitle = e.target.value;
+      studioPromptDirty = false;
     });
     container.querySelector('#pod-studio-style-select')?.addEventListener('change', (e) => {
       studioStyle = e.target.value || 'calm_coach';
+      studioPromptDirty = false;
     });
     container.querySelector('#pod-studio-focus-input')?.addEventListener('input', (e) => {
       studioFocusNote = e.target.value;
+      studioPromptDirty = false;
     });
     container.querySelector('#pod-studio-prompt-input')?.addEventListener('input', (e) => {
       studioPromptText = e.target.value;
+      studioPromptDirty = true;
     });
     container.querySelector('#pod-studio-build-prompt-btn')?.addEventListener('click', () => {
       buildStage1Prompt();
+      studioPromptDirty = false;
       render(container);
-      showToast?.('Stufe 1: Podcast-Prompt erstellt');
+      showToast?.('Regie-Prompt aktualisiert');
     });
     container.querySelector('#pod-studio-generate-btn')?.addEventListener('click', () => {
       void generateStage2Podcast();
